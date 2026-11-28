@@ -1,4 +1,56 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
+// =============================================================================
+// Rusty Share : point d'entrée
+//
+// Serveur portable de partage de dossiers et de lecteurs sur le réseau local :
+// pages web, WebDAV, droits par compte ou par clé. Avant l'interface : dossier
+// de données portable, journal, réglages, mise à jour, instance unique.
+// =============================================================================
+
+mod app;
 mod auth;
 mod config;
+mod lang;
 mod paths;
-fn main() {}
+mod server;
+mod ui;
+
+use rusty_core::{instance, journal, settings, update};
+
+fn main() -> eframe::Result<()> {
+    let work_dir = rusty_core::paths::data_dir(app::APP_ID);
+    journal::init(app::APP_ID, app::VERSION, &work_dir);
+    rusty_core::lang::install_local(lang::PACKS, &work_dir, app::VERSION);
+
+    let settings: app::Settings = settings::load(&work_dir);
+    let rolled_back = match update::startup(&work_dir, app::VERSION) {
+        update::Startup::Relaunched => return Ok(()),
+        update::Startup::RolledBack(v) => Some(v),
+        update::Startup::Normal => None,
+    };
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args_rx = match instance::start(app::APP_ID, &args) {
+        instance::Instance::Secondary => return Ok(()),
+        instance::Instance::Primary(rx) => rx,
+    };
+    update::mark_healthy_later(work_dir.clone());
+
+    let lang = lang::load(&work_dir, &settings.common.language);
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([900.0, 560.0])
+            .with_min_inner_size([720.0, 440.0])
+            .with_title(app::APP_NAME)
+            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../assets/img/logo-app-256.png")).unwrap_or_default()),
+        // Centrée, 560 pt de haut : la fenêtre reste au-dessus de la barre des tâches
+        // sur un écran 1080p à 150 % (le centrage ignore la barre des tâches).
+        centered: true,
+        ..Default::default()
+    };
+    eframe::run_native(
+        app::APP_NAME,
+        options,
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, lang, work_dir, settings, args_rx, rolled_back)))),
+    )
+}
