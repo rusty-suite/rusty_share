@@ -290,7 +290,47 @@ async fn browse_root(st: St, headers: HeaderMap, UrlPath(share): UrlPath<String>
     browse(st, headers, UrlPath((share, String::new()))).await
 }
 
+/// Partage de fichiers : liste des fichiers choisis, ou téléchargement de l'un d'eux.
+async fn browse_collection(st: &AppState, headers: &HeaderMap, share: &crate::config::Share, rel: &str) -> Response {
+    let Some((w, _)) = who(st, headers) else { return Redirect::to("/").into_response() };
+    let cfg = st.config();
+    let rights = auth::rights_of(&cfg, &w).cloned().unwrap_or_default();
+    if !cfg.effective(&rights, &share.name).can_read() {
+        return forbidden(st);
+    }
+    let parts = match crate::paths::clean_parts(rel) {
+        Ok(p) => p,
+        Err(_) => return not_found(st),
+    };
+    match parts.as_slice() {
+        [] => {}
+        [name] => {
+            return match share.collection_file(name).filter(|p| p.is_file()) {
+                Some(p) => download(st, p).await,
+                None => not_found(st),
+            };
+        }
+        _ => return not_found(st),
+    }
+    let mut rows = String::new();
+    for f in &share.files {
+        let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let size = std::fs::metadata(f).ok().filter(|m| m.is_file()).map(|m| human(m.len()));
+        let cell = match size {
+            Some(s) => format!("<a href=\"/files/{}/{}\">{}</a></td><td class=\"muted\">{s}", enc(&share.name), enc(&name), esc(&name)),
+            None => format!("{} </td><td class=\"muted\">{}", esc(&name), esc(&st.t("web.not_found"))),
+        };
+        rows.push_str(&format!("<tr><td>{cell}</td></tr>"));
+    }
+    let crumbs = format!("<a href=\"/\">{}</a> / {}", esc(&st.t("web.shares")), esc(&share.name));
+    let body = format!("<div class=\"muted\">{crumbs}</div><h1>{}</h1><div class=\"card\"><table>{rows}</table></div>", esc(&share.name));
+    page(st, &share.name, &body).into_response()
+}
+
 async fn browse(State(st): St, headers: HeaderMap, UrlPath((share, rel)): UrlPath<(String, String)>) -> Response {
+    if let Some(s) = st.config().share(&share).filter(|s| s.is_collection()).cloned() {
+        return browse_collection(&st, &headers, &s, &rel).await;
+    }
     let (_, session, right, path) = match access(&st, &headers, &share, &rel, true) {
         Ok(a) => a,
         Err(r) => return r,
@@ -660,7 +700,8 @@ async fn dav(State(st): St, ConnectInfo(addr): ConnectInfo<SocketAddr>, UrlPath(
             w
         }
     };
-    let Some(s) = cfg.share(&share).cloned() else { return not_found(&st) };
+    // Les partages de fichiers ne sont proposés que sur la page web.
+    let Some(s) = cfg.share(&share).filter(|s| !s.is_collection()).cloned() else { return not_found(&st) };
     let rights = auth::rights_of(&cfg, &who).cloned().unwrap_or_default();
     let right = cfg.effective(&rights, &share);
     let allowed = if read_only_method(req.method()) { right.can_read() } else { right.can_write() };

@@ -36,14 +36,15 @@ fn start() -> Fixture {
     let port = 20000 + (std::process::id() % 20000) as u16;
     let cfg = Config {
         shares: vec![
-            Share { name: "docs".into(), path: docs, read_only: false },
-            Share { name: "secret".into(), path: secret, read_only: false },
+            Share::folder("docs".into(), docs.clone()),
+            Share::folder("secret".into(), secret.clone()),
+            Share::collection("lot".into(), vec![docs.join("a.txt"), secret.join("s.txt")]),
         ],
         accounts: vec![Account {
             user: "anna".into(),
             password_hash: auth::hash_password("motdepasse-anna").unwrap(),
             admin: false,
-            rights: [("docs".to_string(), Right::Read)].into(),
+            rights: [("docs".to_string(), Right::Read), ("lot".to_string(), Right::ReadWrite)].into(),
         }],
         keys: vec![AccessKey { label: "tablette".into(), key_hash: auth::key_hash(&key), rights: [("docs".to_string(), Right::ReadWrite)].into() }],
         server: ServerSettings { port, https: false, machine_name: String::new(), lan: false, interface: String::new() },
@@ -117,6 +118,15 @@ fn end_to_end() {
 
     // Sans session : redirection vers la connexion.
     assert_eq!(status(a.get(&format!("{}/files/docs/", f.base)).call()), 303);
+
+    // Partage de fichiers : liste, téléchargement des seuls fichiers choisis, pas d'écriture.
+    let page = a.get(&format!("{}/files/lot/", f.base)).set("Cookie", &cookie).call().unwrap().into_string().unwrap();
+    assert!(page.contains("a.txt") && page.contains("s.txt"));
+    let r = a.get(&format!("{}/files/lot/s.txt", f.base)).set("Cookie", &cookie).call().unwrap();
+    assert_eq!(r.into_string().unwrap(), "secret");
+    assert_eq!(status(a.get(&format!("{}/files/lot/page.html", f.base)).set("Cookie", &cookie).call()), 404);
+    assert_eq!(status(a.get(&format!("{}/files/lot/..%2Fdocs%2Fpage.html", f.base)).set("Cookie", &cookie).call()), 404);
+    assert_eq!(status(a.request("PROPFIND", &format!("{}/dav/lot/", f.base)).set("Authorization", &basic("anna", "motdepasse-anna")).call()), 404);
 
     // Lien de clé d'accès : session ouverte.
     let r = a.get(&format!("{}/key/{}", f.base, f.key)).call().unwrap();

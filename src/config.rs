@@ -43,6 +43,29 @@ pub struct Share {
     /// Lecture seule pour tout le monde, quels que soient les droits.
     #[serde(default)]
     pub read_only: bool,
+    /// Partage de fichiers choisis un par un (au lieu d'un dossier) : présentés comme
+    /// un dossier virtuel, en lecture seule, sur la page web.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<PathBuf>,
+}
+
+impl Share {
+    pub fn folder(name: String, path: PathBuf) -> Self {
+        Self { name, path, read_only: false, files: vec![] }
+    }
+
+    pub fn collection(name: String, files: Vec<PathBuf>) -> Self {
+        Self { name, path: PathBuf::new(), read_only: true, files }
+    }
+
+    pub fn is_collection(&self) -> bool {
+        !self.files.is_empty()
+    }
+
+    /// Fichier d'un partage de fichiers, retrouvé par son nom exact.
+    pub fn collection_file(&self, name: &str) -> Option<&PathBuf> {
+        self.files.iter().find(|f| f.file_name().is_some_and(|n| n.to_string_lossy() == name))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,7 +172,17 @@ impl Config {
     pub fn effective(&self, rights: &BTreeMap<String, Right>, share: &str) -> Right {
         let Some(s) = self.share(share) else { return Right::None };
         let r = rights.get(share).copied().unwrap_or_default();
-        if s.read_only { r.min(Right::Read) } else { r }
+        // Un partage de fichiers est toujours en lecture seule.
+        if s.read_only || s.is_collection() { r.min(Right::Read) } else { r }
+    }
+
+    /// Nom de partage libre à partir d'une proposition (`photos`, `photos-2`, …).
+    pub fn unique_share_name(&self, base: &str) -> String {
+        let base = if valid_share_name(base) { base.to_string() } else { "partage".to_string() };
+        if self.share(&base).is_none() {
+            return base;
+        }
+        (2..).map(|i| format!("{base}-{i}")).find(|n| self.share(n).is_none()).unwrap_or(base)
     }
 }
 
@@ -177,8 +210,9 @@ mod tests {
     fn read_only_share_caps_rights() {
         let cfg = Config {
             shares: vec![
-                Share { name: "photos".into(), path: "C:/p".into(), read_only: true },
-                Share { name: "docs".into(), path: "C:/d".into(), read_only: false },
+                Share { name: "photos".into(), path: "C:/p".into(), read_only: true, files: vec![] },
+                Share::folder("docs".into(), "C:/d".into()),
+                Share::collection("lot".into(), vec!["C:/x/a.txt".into()]),
             ],
             ..Default::default()
         };
@@ -187,6 +221,12 @@ mod tests {
         assert_eq!(cfg.effective(&rights, "docs"), Right::ReadWrite);
         assert_eq!(cfg.effective(&rights, "inconnu"), Right::None);
         assert_eq!(cfg.effective(&BTreeMap::new(), "docs"), Right::None);
+        let lot: BTreeMap<String, Right> = [("lot".into(), Right::ReadWrite)].into();
+        assert_eq!(cfg.effective(&lot, "lot"), Right::Read);
+        assert_eq!(cfg.unique_share_name("docs"), "docs-2");
+        assert_eq!(cfg.unique_share_name("neuf"), "neuf");
+        assert_eq!(cfg.unique_share_name("Clé"), "partage");
+        assert_eq!(cfg.share("lot").unwrap().collection_file("a.txt"), Some(&"C:/x/a.txt".into()));
     }
 
     #[test]
@@ -204,7 +244,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rusty_share_cfg_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut cfg = Config::default();
-        cfg.shares.push(Share { name: "usb".into(), path: "E:\\".into(), read_only: false });
+        cfg.shares.push(Share::folder("usb".into(), "E:\\".into()));
+        cfg.shares.push(Share::collection("lot".into(), vec!["E:\\a.txt".into()]));
         cfg.save(&dir).unwrap();
         assert_eq!(Config::load(&dir), cfg);
         let _ = std::fs::remove_dir_all(dir);
