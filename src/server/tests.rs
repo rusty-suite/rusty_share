@@ -46,7 +46,7 @@ fn start() -> Fixture {
             rights: [("docs".to_string(), Right::Read)].into(),
         }],
         keys: vec![AccessKey { label: "tablette".into(), key_hash: auth::key_hash(&key), rights: [("docs".to_string(), Right::ReadWrite)].into() }],
-        server: ServerSettings { port, https: false, machine_name: String::new(), lan: false },
+        server: ServerSettings { port, https: false, machine_name: String::new(), lan: false, interface: String::new() },
     };
     let texts = crate::lang::load(&data, "EN_en");
     let server = Server::start(Arc::new(RwLock::new(cfg)), data.clone(), texts).expect("démarrage");

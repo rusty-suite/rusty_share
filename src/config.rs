@@ -76,11 +76,15 @@ pub struct ServerSettings {
     pub machine_name: String,
     /// Écouter sur toutes les interfaces (réseau local) ou seulement cet ordinateur.
     pub lan: bool,
+    /// Carte réseau dédiée (nom système de l'interface) : le serveur n'écoute, ne
+    /// s'annonce et n'est certifié que sur ses adresses. Vide = interface principale.
+    #[serde(default)]
+    pub interface: String,
 }
 
 impl Default for ServerSettings {
     fn default() -> Self {
-        Self { port: 8443, https: true, machine_name: default_machine_name(), lan: true }
+        Self { port: 8443, https: true, machine_name: default_machine_name(), lan: true, interface: String::new() }
     }
 }
 
