@@ -18,18 +18,29 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ui_kit::card(ui, |ui| {
             let mut ro = s.read_only;
             let value = if ro { lang.t("shares.read_only") } else { lang.t("shares.writable") };
-            let missing = !s.path.is_dir();
-            let mut help = s.path.display().to_string();
-            if missing {
-                help = format!("{help} ({})", lang.t("shares.missing"));
-            }
+            let help = if s.is_collection() {
+                let names: Vec<String> = s.files.iter().filter_map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
+                let missing = s.files.iter().filter(|f| !f.is_file()).count();
+                let mut h = format!("{} : {}", lang.tf("shares.files_count", &[("n", &s.files.len().to_string())]), names.join(", "));
+                if missing > 0 {
+                    h.push_str(&format!(" ({})", lang.tf("shares.files_missing", &[("n", &missing.to_string())])));
+                }
+                h
+            } else if s.path.is_dir() {
+                s.path.display().to_string()
+            } else {
+                format!("{} ({})", s.path.display(), lang.t("shares.missing"))
+            };
             ui_kit::setting_row(ui, &s.name, Some(&help), |ui| {
                 if ui_kit::icon_button(ui, ui_kit::icons::TRASH, &lang.t("shares.remove")).clicked() {
                     remove = Some(i);
                 }
-                if ui_kit::slider2(ui, &mut ro, &value).changed() {
-                    toggle = Some((i, ro));
-                }
+                // Un partage de fichiers reste en lecture seule.
+                ui.add_enabled_ui(!s.is_collection(), |ui| {
+                    if ui_kit::slider2(ui, &mut ro, &value).changed() {
+                        toggle = Some((i, ro));
+                    }
+                });
             });
         });
     }
@@ -50,6 +61,49 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
 
     ui.label(Text::Overline.rich(lang.t("shares.add_title")).color(tk::TEXT_SECONDARY));
+    // Plusieurs dossiers ou lecteurs, ou des fichiers, en une fois.
+    ui_kit::card(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            if ui_kit::button_icon(ui, ui_kit::icons::FOLDER, &lang.t("shares.add_folders"), ButtonKind::Primary).clicked() {
+                if let Some(dirs) = rfd::FileDialog::new().pick_folders() {
+                    app.add_folders(dirs);
+                }
+            }
+            if ui_kit::button_icon(ui, ui_kit::icons::FILE, &lang.t("shares.add_files"), ButtonKind::Secondary).clicked() {
+                if let Some(files) = rfd::FileDialog::new().pick_files() {
+                    app.add_files(files);
+                }
+            }
+        });
+        ui.label(Text::Caption.rich(lang.t("shares.files_help")).color(tk::TEXT_MUTED));
+    });
+
+    // Lecteurs détectés : clés USB, disques externes, partitions.
+    let drives = detected_drives();
+    let shared: Vec<PathBuf> = cfg.shares.iter().map(|s| s.path.clone()).collect();
+    let free: Vec<PathBuf> = drives.into_iter().filter(|d| !shared.contains(d)).collect();
+    ui.label(Text::Overline.rich(lang.t("shares.drives_title")).color(tk::TEXT_SECONDARY));
+    ui_kit::card(ui, |ui| {
+        if free.is_empty() {
+            ui.label(Text::Caption.rich(lang.t("shares.drives_none")).color(tk::TEXT_MUTED));
+            return;
+        }
+        for d in &free {
+            let mut on = app.forms.drives_checked.contains(d);
+            if ui.checkbox(&mut on, d.display().to_string()).changed() {
+                if on { app.forms.drives_checked.insert(d.clone()); } else { app.forms.drives_checked.remove(d); }
+            }
+        }
+        let n = app.forms.drives_checked.iter().filter(|d| free.contains(d)).count();
+        let label = lang.tf("shares.share_checked", &[("n", &n.to_string())]);
+        if ui_kit::button_enabled(ui, n > 0, &label, ButtonKind::Primary).clicked() {
+            let chosen: Vec<PathBuf> = app.forms.drives_checked.iter().filter(|d| free.contains(d)).cloned().collect();
+            app.add_folders(chosen);
+            app.forms.drives_checked.clear();
+        }
+    });
+
+    ui.label(Text::Overline.rich(lang.t("shares.manual_title")).color(tk::TEXT_SECONDARY));
     ui_kit::card(ui, |ui| {
         ui.label(Text::Label.rich(lang.t("shares.path")).color(tk::TEXT_SECONDARY));
         if ui_kit::path_field(ui, "share_path", &mut app.forms.share_path, true) == ui_kit::PathAction::Browse {
@@ -75,8 +129,30 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
+/// Lecteurs présents : lettres de lecteur sous Windows, points de montage amovibles
+/// sous Linux (`/media`, `/run/media`, `/mnt`).
+pub fn detected_drives() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        // A: et B: (lecteurs de disquettes) ne sont pas interrogés : l'accès peut bloquer.
+        ('C'..='Z').map(|l| PathBuf::from(format!("{l}:\\"))).filter(|p| p.is_dir()).collect()
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::read_to_string("/proc/mounts")
+            .map(|m| {
+                m.lines()
+                    .filter_map(|l| l.split_whitespace().nth(1))
+                    .filter(|p| p.starts_with("/media/") || p.starts_with("/run/media/") || p.starts_with("/mnt/"))
+                    .map(|p| PathBuf::from(p.replace("\\040", " ")))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
 /// Nom proposé à partir du dossier (ou de la lettre de lecteur) : caractères d'adresse sûrs.
-fn suggest_name(dir: &std::path::Path) -> String {
+pub fn suggest_name(dir: &std::path::Path) -> String {
     let raw = dir
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
