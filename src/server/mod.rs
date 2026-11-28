@@ -28,6 +28,43 @@ pub struct Server {
     pub info: Running,
 }
 
+/// Carte réseau proposée dans les réglages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NetCard {
+    /// Nom système (identifiant stable, enregistré dans la configuration).
+    pub id: String,
+    /// Nom lisible (ex. « Ethernet 2 ») et adresses.
+    pub label: String,
+    pub ips: Vec<IpAddr>,
+}
+
+/// Cartes réseau actives ayant au moins une adresse IPv4 (hors bouclage).
+pub fn net_cards() -> Vec<NetCard> {
+    netdev::get_interfaces()
+        .into_iter()
+        .filter(|i| i.is_up() && !i.is_loopback())
+        .filter_map(|i| {
+            let ips: Vec<IpAddr> = i.ipv4.iter().map(|n| IpAddr::V4(n.addr())).filter(|ip| !ip.is_loopback()).collect();
+            if ips.is_empty() {
+                return None;
+            }
+            let name = i.friendly_name.clone().unwrap_or_else(|| i.name.clone());
+            let list = ips.iter().map(|ip| ip.to_string()).collect::<Vec<_>>().join(", ");
+            Some(NetCard { id: i.name.clone(), label: format!("{name} ({list})"), ips })
+        })
+        .collect()
+}
+
+/// Carte principale (route vers Internet) : proposée par défaut comme carte dédiée.
+pub fn main_card_id() -> Option<String> {
+    netdev::get_default_interface().ok().map(|i| i.name)
+}
+
+/// Adresses de la carte dédiée, ou `None` si elle n'est plus présente.
+pub fn card_ips(id: &str) -> Option<Vec<IpAddr>> {
+    net_cards().into_iter().find(|c| c.id == id).map(|c| c.ips)
+}
+
 /// Adresses IPv4 de l'interface principale (celle qui porte la route vers Internet).
 /// Les cartes virtuelles (VMware, WSL, VPN) sont écartées : annoncées sur le réseau,
 /// elles feraient choisir aux autres appareils une adresse qu'ils ne peuvent pas joindre.
@@ -50,9 +87,23 @@ pub fn local_ips() -> Vec<IpAddr> {
 impl Server {
     pub fn start(cfg: Arc<RwLock<Config>>, data_dir: PathBuf, texts: crate::lang::Lang) -> Result<Self, String> {
         let settings = cfg.read().map_err(|e| e.to_string())?.server.clone();
-        let ips = if settings.lan { local_ips() } else { vec![] };
+        // Carte dédiée : seules ses adresses sont utilisées (écoute, annonce, certificat).
+        let dedicated = if settings.lan && !settings.interface.is_empty() {
+            Some(card_ips(&settings.interface).filter(|ips| !ips.is_empty()).ok_or_else(|| format!("{} : carte réseau absente", settings.interface))?)
+        } else {
+            None
+        };
+        let ips = match &dedicated {
+            Some(ips) => ips.clone(),
+            None if settings.lan => local_ips(),
+            None => vec![],
+        };
         let scheme = if settings.https { "https" } else { "http" };
-        let bind = if settings.lan { IpAddr::V4(Ipv4Addr::UNSPECIFIED) } else { IpAddr::V4(Ipv4Addr::LOCALHOST) };
+        let bind = match &dedicated {
+            Some(ips) => ips[0],
+            None if settings.lan => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            None => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        };
         let addr = SocketAddr::new(bind, settings.port);
         // Vérifie tout de suite que le port est libre : l'erreur est affichée dans
         // l'application au lieu d'être perdue dans le fil du serveur.

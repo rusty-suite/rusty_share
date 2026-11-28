@@ -53,6 +53,40 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui_kit::setting_row(ui, &lang.t("server.lan"), Some(&lang.t("server.lan_help")), |ui| {
                 ui_kit::slider2(ui, &mut s.lan, &v);
             });
+            if s.lan {
+                // Carte réseau dédiée : sépare le partage des autres réseaux de l'ordinateur.
+                ui_kit::row_separator(ui);
+                let cards = crate::server::net_cards();
+                let mut dedicated = !s.interface.is_empty();
+                let v = if dedicated { lang.t("server.on") } else { lang.t("server.off") };
+                ui_kit::setting_row(ui, &lang.t("server.dedicated"), Some(&lang.t("server.dedicated_help")), |ui| {
+                    ui_kit::slider2(ui, &mut dedicated, &v);
+                });
+                if dedicated {
+                    let mut labels: Vec<String> = cards.iter().map(|c| c.label.clone()).collect();
+                    if s.interface.is_empty() {
+                        // Première activation : la carte principale est proposée.
+                        let main = crate::server::main_card_id();
+                        s.interface = cards.iter().find(|c| Some(&c.id) == main.as_ref()).or(cards.first()).map(|c| c.id.clone()).unwrap_or_default();
+                    }
+                    let mut idx = cards.iter().position(|c| c.id == s.interface);
+                    if idx.is_none() && !s.interface.is_empty() {
+                        // Carte enregistrée mais débranchée : on la garde visible et signalée.
+                        labels.push(format!("{} ({})", s.interface, lang.t("server.card_missing")));
+                        idx = Some(labels.len() - 1);
+                    }
+                    let mut i = idx.unwrap_or(0);
+                    ui_kit::setting_row(ui, &lang.t("server.card"), None, |ui| {
+                        ui_kit::select(ui, "card", &mut i, &labels);
+                    });
+                    // Index au-delà des cartes présentes = carte débranchée : on la garde.
+                    if let Some(c) = cards.get(i) {
+                        s.interface = c.id.clone();
+                    }
+                } else {
+                    s.interface.clear();
+                }
+            }
             ui_kit::row_separator(ui);
             let mut announce = !s.machine_name.is_empty();
             let v = if announce { lang.t("server.on") } else { lang.t("server.off") };
