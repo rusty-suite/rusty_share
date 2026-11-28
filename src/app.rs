@@ -56,6 +56,8 @@ pub struct Forms {
     pub key_label: String,
     /// Clé tout juste créée : montrée une seule fois.
     pub new_key: Option<(String, String)>,
+    /// Lecteurs détectés cochés pour un partage groupé.
+    pub drives_checked: std::collections::BTreeSet<PathBuf>,
     pub port: String,
 }
 
@@ -153,7 +155,32 @@ impl App {
     }
 
     pub fn add_share(&mut self, name: String, path: PathBuf) {
-        self.edit(|c| c.shares.push(Share { name, path, read_only: false }));
+        self.edit(|c| c.shares.push(Share::folder(name, path)));
+    }
+
+    /// Ajoute plusieurs dossiers ou lecteurs, chacun avec un nom libre proposé.
+    pub fn add_folders(&mut self, dirs: Vec<PathBuf>) {
+        self.edit(|c| {
+            for d in dirs {
+                if c.shares.iter().any(|s| s.path == d) {
+                    continue;
+                }
+                let name = c.unique_share_name(&crate::ui::shares::suggest_name(&d));
+                c.shares.push(Share::folder(name, d));
+            }
+        });
+    }
+
+    /// Partage de fichiers : les fichiers choisis forment un seul partage.
+    pub fn add_files(&mut self, files: Vec<PathBuf>) {
+        if files.is_empty() {
+            return;
+        }
+        self.edit(|c| {
+            let base = files[0].file_stem().map(|s| crate::ui::shares::suggest_name(std::path::Path::new(&s))).unwrap_or_default();
+            let name = c.unique_share_name(if base.is_empty() { "fichiers" } else { &base });
+            c.shares.push(Share::collection(name, files));
+        });
     }
 
     pub fn start_server(&mut self, now: f64) {
