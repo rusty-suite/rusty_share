@@ -8,6 +8,14 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.1.1] - 2026-11-28
+
+### Ajouté
+- Partage de plusieurs dossiers ou lecteurs en une fois (sélection multiple), lecteurs
+  détectés à cocher (clés USB, disques externes).
+- Partage de fichiers : les fichiers choisis forment un partage en lecture seule sur la
+  page web.
+
 ## [0.1.0] - 2026-11-28
 
 ### Ajouté
