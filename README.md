@@ -20,6 +20,8 @@ Part of the **Rusty Suite**.
   SHA-256 fingerprint is shown to check it); can be turned off on a trusted network.
 - **Network name**: the server announces `<name>.local` (mDNS), resolved by Windows 10+,
   macOS, Linux, Android and iOS; can be turned off.
+- **Dedicated network card**: optionally serve on one chosen card only (listening,
+  announcement and certificate), to keep the share apart from the other networks.
 - 7 languages, Rusty Suite interface, built-in verified update, **portable**.
 
 ## Security
@@ -54,6 +56,7 @@ monter un partage en lecteur réseau. Accès par compte ou par clé, droit par p
 
 - HTTPS par défaut (certificat auto-signé, empreinte affichée), désactivable.
 - Nom sur le réseau `<nom>.local` (mDNS), désactivable.
+- Carte réseau dédiée au choix : le serveur n'écoute que sur elle.
 - Mots de passe en Argon2id, clés montrées une seule fois, chemins vérifiés, fichiers
   servis en téléchargement, aucun JavaScript, blocage après essais ratés.
 - 7 langues, interface Rusty Suite, mise à jour vérifiée, **portable**.

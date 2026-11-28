@@ -18,6 +18,7 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
   lecture seule, page d'administration web pour les administrateurs.
 - HTTPS par défaut avec certificat auto-signé (empreinte affichée, export pour les autres
   appareils), désactivable ; nom `<machine>.local` annoncé en mDNS, désactivable.
+- Carte réseau dédiée en option : écoute, annonce et certificat limités à la carte choisie.
 - Sécurité : chemins vérifiés, fichiers servis en téléchargement, pages sans JavaScript,
   protection CSRF, cookies HttpOnly / SameSite, blocage après essais ratés.
 - Interface Rusty Suite (rusty_kit v0.3.1), 7 langues, mise à jour intégrée vérifiée
