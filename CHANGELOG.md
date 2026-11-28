@@ -1,0 +1,25 @@
+# Changelog
+
+Toutes les modifications notables de ce projet sont documentées ici.
+
+Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
+et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) :
+`MAJEUR.MINEUR.CORRECTIF`, tags Git `vX.Y.Z` identiques à la version de `Cargo.toml`.
+
+## [Non publié]
+
+## [0.1.0] - 2026-11-28
+
+### Ajouté
+- Première version : partage de dossiers et de lecteurs sur le réseau local, page web
+  (navigation, téléchargement, envoi, dossiers, renommage, suppression selon les droits)
+  et WebDAV pour monter un partage en lecteur réseau.
+- Comptes (Argon2id) et clés d'accès (liens secrets), droit par partage, partages en
+  lecture seule, page d'administration web pour les administrateurs.
+- HTTPS par défaut avec certificat auto-signé (empreinte affichée, export pour les autres
+  appareils), désactivable ; nom `<machine>.local` annoncé en mDNS, désactivable.
+- Carte réseau dédiée en option : écoute, annonce et certificat limités à la carte choisie.
+- Sécurité : chemins vérifiés, fichiers servis en téléchargement, pages sans JavaScript,
+  protection CSRF, cookies HttpOnly / SameSite, blocage après essais ratés.
+- Interface Rusty Suite (rusty_kit v0.3.1), 7 langues, mise à jour intégrée vérifiée
+  (SHA-256) avec retour arrière, instance unique, programme portable.
