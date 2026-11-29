@@ -13,6 +13,9 @@
 //! contrairement à `netsh`). La suppression demande les droits administrateur : plutôt
 //! que de relancer toute l'application, une petite commande élevée est lancée (fenêtre
 //! UAC), ce qui garde le serveur et l'interface intacts.
+// Hors Windows, les fonctions PowerShell ne servent qu'aux tests : sans cette
+// autorisation, rustc 1.94 plante en émettant l'avertissement « code inutilisé ».
+#![cfg_attr(not(windows), allow(dead_code))]
 
 use std::path::Path;
 
