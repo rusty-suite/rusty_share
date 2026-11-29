@@ -55,8 +55,10 @@ key_label = "Name of the key"
 key_label_hint = "For example: Living-room tablet"
 create_key = "Create a key"
 key_created = "Key « {label} » created"
-key_once = "Copy it now: it is shown only once (only a fingerprint is kept). Link: https://<server>/key/<key>"
 key_hide = "I have copied it"
+new_link = "New connection link"
+link_created = "Connection link for « {label} »"
+link_once = "Copy the link now: it is shown only once (only a fingerprint is kept). Creating a new link revokes the old one."
 
 [right]
 none = "No access"

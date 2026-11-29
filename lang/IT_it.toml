@@ -55,8 +55,10 @@ key_label = "Nome della chiave"
 key_label_hint = "Ad esempio: Tablet del soggiorno"
 create_key = "Crea una chiave"
 key_created = "Chiave « {label} » creata"
-key_once = "Copiala ora: viene mostrata una sola volta (si conserva solo un'impronta). Link: https://<server>/key/<chiave>"
 key_hide = "L'ho copiata"
+new_link = "Nuovo link di connessione"
+link_created = "Link di connessione di « {label} »"
+link_once = "Copia il link ora: viene mostrato una sola volta (si conserva solo un'impronta). Un nuovo link revoca il precedente."
 
 [right]
 none = "Nessun accesso"

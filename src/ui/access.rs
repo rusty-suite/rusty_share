@@ -36,8 +36,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ui_kit::banner(ui, Tone::Info, &lang.t("access.no_share"), None);
     }
     if let Some((label, key)) = app.forms.new_key.clone() {
-        ui_kit::banner(ui, Tone::Warning, &lang.tf("access.key_created", &[("label", &label)]), Some(&lang.t("access.key_once")));
-        ui_kit::copy_value(ui, "new_key", &key);
+        // Lien complet si le serveur tourne (https/http, nom mDNS ou IP, port), sinon la clé seule.
+        let link = match app.server.as_ref().and_then(|s| s.info.urls.first()) {
+            Some(base) => auth::connection_link(base, &key),
+            None => key,
+        };
+        ui_kit::banner(ui, Tone::Warning, &lang.tf("access.link_created", &[("label", &label)]), Some(&lang.t("access.link_once")));
+        ui_kit::copy_value(ui, "new_key", &link);
         if ui_kit::button(ui, &lang.t("access.key_hide"), ButtonKind::Secondary).clicked() {
             app.forms.new_key = None;
         }
@@ -111,9 +116,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.label(Text::Caption.rich(lang.t("access.keys_help")).color(tk::TEXT_SECONDARY));
     let mut key_edit: Option<(usize, BTreeMap<String, Right>)> = None;
     let mut key_remove = None;
+    let mut key_renew = None;
     for (i, k) in cfg.keys.iter().enumerate() {
         ui_kit::card(ui, |ui| {
             ui_kit::setting_row(ui, &k.label, None, |ui| {
+                if ui_kit::button(ui, &lang.t("access.new_link"), ButtonKind::Secondary).clicked() {
+                    key_renew = Some(k.label.clone());
+                }
                 if ui_kit::icon_button(ui, ui_kit::icons::TRASH, &lang.t("access.revoke")).clicked() {
                     key_remove = Some(i);
                 }
@@ -125,6 +134,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     if let Some((i, r)) = key_edit {
         app.edit(|c| c.keys[i].rights = r);
+    }
+    if let Some(label) = key_renew {
+        // L'ancienne empreinte est remplacée : l'ancien lien cesse de fonctionner.
+        let mut fresh = None;
+        app.edit(|c| fresh = auth::regenerate_key(c, &label));
+        app.forms.new_key = fresh.map(|k| (label, k));
     }
     if let Some(i) = key_remove {
         app.edit(|c| {

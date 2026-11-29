@@ -55,8 +55,10 @@ key_label = "Nom de la clé"
 key_label_hint = "Par exemple : Tablette du salon"
 create_key = "Créer une clé"
 key_created = "Clé « {label} » créée"
-key_once = "Copiez-la maintenant : elle n'est montrée qu'une fois (seule une empreinte est conservée). Lien : https://<serveur>/key/<clé>"
 key_hide = "Je l'ai copiée"
+new_link = "Nouveau lien de connexion"
+link_created = "Lien de connexion de « {label} »"
+link_once = "Copiez le lien maintenant : il n'est montré qu'une fois (seule une empreinte est conservée). Un nouveau lien révoque l'ancien."
 
 [right]
 none = "Aucun accès"

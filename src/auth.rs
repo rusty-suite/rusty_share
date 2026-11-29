@@ -39,6 +39,21 @@ pub fn key_hash(key: &str) -> String {
     hex::encode(Sha256::digest(key.as_bytes()))
 }
 
+/// Adresse de connexion par lien : `<adresse du serveur>key/<clé>` (l'adresse se termine par `/`).
+/// La clé en clair n'est jamais journalisée ni enregistrée : seule son empreinte l'est.
+pub fn connection_link(base_url: &str, key: &str) -> String {
+    format!("{}/key/{key}", base_url.trim_end_matches('/'))
+}
+
+/// Génère une nouvelle clé pour `label` et révoque l'ancienne (l'empreinte est remplacée).
+/// Renvoie la clé en clair, à montrer une seule fois ; `None` si l'étiquette n'existe pas.
+pub fn regenerate_key(cfg: &mut Config, label: &str) -> Option<String> {
+    let k = cfg.keys.iter_mut().find(|k| k.label == label)?;
+    let key = random_token();
+    k.key_hash = key_hash(&key);
+    Some(key)
+}
+
 /// Comparaison en temps constant (évite de révéler le préfixe correct par la durée).
 fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
@@ -155,6 +170,18 @@ mod tests {
         assert!(verify_password("correct horse battery", &h));
         assert!(!verify_password("wrong", &h));
         assert!(!verify_password("x", "pas une empreinte"));
+    }
+
+    #[test]
+    fn regenerated_key_revokes_the_old_one() {
+        let old = random_token();
+        let mut cfg = Config { keys: vec![AccessKey { label: "tablette".into(), key_hash: key_hash(&old), rights: Default::default() }], ..Default::default() };
+        let new = regenerate_key(&mut cfg, "tablette").unwrap();
+        assert_ne!(old, new);
+        assert_eq!(login_key(&cfg, &old), None);
+        assert_eq!(login_key(&cfg, &new), Some(Who::Key { label: "tablette".into() }));
+        assert!(regenerate_key(&mut cfg, "inconnue").is_none());
+        assert_eq!(connection_link("https://a.local:8443/", &new), format!("https://a.local:8443/key/{new}"));
     }
 
     #[test]
