@@ -12,7 +12,8 @@
 //! - blocage temporaire d'une adresse après trop d'échecs de connexion.
 
 use crate::auth::{self, Sessions, Who};
-use crate::config::{valid_share_name, Account, AccessKey, Config, Right};
+use crate::config::{valid_share_name, Config, Right};
+use super::control::Control;
 use super::files;
 use super::journal::{Journal, Undo};
 use super::trash::{self, Trash};
@@ -47,12 +48,14 @@ pub struct AppState {
     pub journal: Journal,
     /// Corbeille interne (suppressions annulables).
     pub trash: Trash,
+    /// Demandes d'arrêt / redémarrage venues de la page d'administration.
+    pub control: Arc<Control>,
     /// Dernière purge de la corbeille (secondes Unix) : au plus une par heure.
     last_purge: std::sync::atomic::AtomicU64,
 }
 
 impl AppState {
-    pub fn new(cfg: Arc<RwLock<Config>>, data_dir: PathBuf, https: bool, texts: crate::lang::Lang) -> Self {
+    pub fn new(cfg: Arc<RwLock<Config>>, data_dir: PathBuf, https: bool, texts: crate::lang::Lang, control: Arc<Control>) -> Self {
         let trash = Trash::new(&data_dir);
         let st = Self {
             cfg,
@@ -63,6 +66,7 @@ impl AppState {
             texts,
             journal: Journal::default(),
             trash,
+            control,
             last_purge: std::sync::atomic::AtomicU64::new(0),
         };
         st.purge_trash();
@@ -111,7 +115,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/op/{share}", post(op_root))
         .route("/op/{share}/", post(op_root))
         .route("/op/{share}/{*path}", post(op))
-        .route("/admin", get(admin).post(admin_post))
+        .merge(super::admin::routes())
         .merge(super::api::routes())
         .route("/dav/{share}", any(dav))
         .route("/dav/{share}/", any(dav))
@@ -237,7 +241,7 @@ async fn home(State(st): St, headers: HeaderMap) -> Response {
     if rows.is_empty() {
         rows = format!("<tr><td class=\"muted\">{}</td></tr>", esc(&st.t("web.no_share")));
     }
-    let admin = if w.is_admin() { format!("<a href=\"/admin\">{}</a> ", esc(&st.t("web.admin"))) } else { String::new() };
+    let admin = if auth::is_admin_now(&cfg, &w) { format!("<a href=\"/admin\">{}</a> ", esc(&st.t("web.admin"))) } else { String::new() };
     let body = format!(
         "<div class=\"top\"><div><h1>Rusty Share</h1><div class=\"muted\">{} {}</div></div><div>{admin}<form class=\"inline\" method=\"post\" action=\"/logout\"><input type=\"hidden\" name=\"csrf\" value=\"{}\"><button class=\"alt\">{}</button></form></div></div>\
          <div class=\"card\"><table>{rows}</table></div><p class=\"muted\">{}</p>",
@@ -718,139 +722,6 @@ pub(super) fn delete_to_trash(st: &AppState, session: &str, who: &Who, share: &s
     st.journal.push(session, Undo::Delete { share: share.to_string(), trash_id: id });
     st.purge_trash();
     Ok(())
-}
-
-// ─── Administration web ───────────────────────────────────────────────────────
-
-fn right_select(st: &AppState, name: &str, current: Right) -> String {
-    let mut s = format!("<select name=\"{}\">", esc(name));
-    for r in Right::ALL {
-        s.push_str(&format!("<option value=\"{:?}\"{}>{}</option>", r, if r == current { " selected" } else { "" }, esc(&st.t(r.key()))));
-    }
-    s.push_str("</select>");
-    s
-}
-
-async fn admin(State(st): St, headers: HeaderMap) -> Response {
-    let Some((w, session)) = who(&st, &headers) else { return Redirect::to("/").into_response() };
-    if !w.is_admin() {
-        return forbidden(&st);
-    }
-    let cfg = st.config();
-    let token = csrf(&session);
-    let shares: Vec<&str> = cfg.shares.iter().map(|s| s.name.as_str()).collect();
-    let head: String = shares.iter().map(|s| format!("<th>{}</th>", esc(s))).collect();
-    let mut rows = String::new();
-    let mut entity_rows = |kind: &str, id: &str, label: String, rights: &std::collections::BTreeMap<String, Right>, extra: String| {
-        let cells: String = shares
-            .iter()
-            .map(|s| format!("<td>{}</td>", right_select(&st, &format!("r:{s}"), rights.get(*s).copied().unwrap_or_default())))
-            .collect();
-        rows.push_str(&format!(
-            "<tr><form method=\"post\" action=\"/admin\"><input type=\"hidden\" name=\"csrf\" value=\"{token}\"><input type=\"hidden\" name=\"kind\" value=\"{kind}\"><input type=\"hidden\" name=\"id\" value=\"{}\">\
-             <td>{label}</td>{cells}<td><button name=\"action\" value=\"save\">{}</button> <button class=\"alt\" name=\"action\" value=\"remove\">{}</button>{extra}</td></form></tr>",
-            esc(id),
-            esc(&st.t("web.save")),
-            esc(&st.t("web.remove"))
-        ));
-    };
-    for a in &cfg.accounts {
-        let label = format!("{} <span class=\"muted\">{}</span>", esc(&a.user), if a.admin { esc(&st.t("web.admin")) } else { String::new() });
-        entity_rows("account", &a.user, label, &a.rights, String::new());
-    }
-    for k in &cfg.keys {
-        let label = format!("{} <span class=\"muted\">{}</span>", esc(&k.label), esc(&st.t("web.key")));
-        entity_rows("key", &k.label, label, &k.rights, String::new());
-    }
-    let body = format!(
-        "<div class=\"top\"><div><h1>{adm}</h1><div class=\"muted\">{intro}</div></div><a href=\"/\">{back}</a></div>\
-         <div class=\"card\"><table><tr><th></th>{head}<th></th></tr>{rows}</table></div>\
-         <div class=\"card\"><form method=\"post\" action=\"/admin\"><input type=\"hidden\" name=\"csrf\" value=\"{token}\"><input type=\"hidden\" name=\"kind\" value=\"account\"><input type=\"hidden\" name=\"action\" value=\"add\">\
-         <b>{add_acc}</b><br><input name=\"id\" placeholder=\"{user}\" required> <input type=\"password\" name=\"password\" placeholder=\"{pw}\" minlength=\"{min}\" required> <label><input type=\"checkbox\" name=\"admin\" value=\"1\"> {adm}</label> <button>{add}</button></form></div>\
-         <div class=\"card\"><form method=\"post\" action=\"/admin\"><input type=\"hidden\" name=\"csrf\" value=\"{token}\"><input type=\"hidden\" name=\"kind\" value=\"key\"><input type=\"hidden\" name=\"action\" value=\"add\">\
-         <b>{add_key}</b><br><input name=\"id\" placeholder=\"{key_label}\" required> <button>{add}</button></form><p class=\"muted\">{key_help}</p></div>",
-        adm = esc(&st.t("web.admin")),
-        intro = esc(&st.t("web.admin_intro")),
-        back = esc(&st.t("web.back")),
-        add_acc = esc(&st.t("web.add_account")),
-        user = esc(&st.t("web.user")),
-        pw = esc(&st.t("web.password")),
-        min = auth::MIN_PASSWORD,
-        add = esc(&st.t("web.add")),
-        add_key = esc(&st.t("web.add_key")),
-        key_label = esc(&st.t("web.key_label")),
-        key_help = esc(&st.t("web.key_help")),
-    );
-    page(&st, &st.t("web.admin"), &body).into_response()
-}
-
-async fn admin_post(State(st): St, headers: HeaderMap, Form(form): Form<HashMap<String, String>>) -> Response {
-    let Some((w, session)) = who(&st, &headers) else { return Redirect::to("/").into_response() };
-    let get = |k: &str| form.get(k).map(String::as_str).unwrap_or("");
-    if !w.is_admin() || get("csrf") != csrf(&session) {
-        return forbidden(&st);
-    }
-    let (kind, action, id) = (get("kind"), get("action"), get("id").trim().to_string());
-    let rights_from_form = |cfg: &Config| -> std::collections::BTreeMap<String, Right> {
-        cfg.shares
-            .iter()
-            .map(|s| {
-                let r = match get(&format!("r:{}", s.name)) {
-                    "Read" => Right::Read,
-                    "ReadWrite" => Right::ReadWrite,
-                    _ => Right::None,
-                };
-                (s.name.clone(), r)
-            })
-            .collect()
-    };
-    let mut shown_key = None;
-    {
-        let Ok(mut cfg) = st.cfg.write() else { return forbidden(&st) };
-        match (kind, action) {
-            ("account", "add") if !id.is_empty() && get("password").chars().count() >= auth::MIN_PASSWORD && !cfg.accounts.iter().any(|a| a.user == id) => {
-                let Ok(hash) = auth::hash_password(get("password")) else { return forbidden(&st) };
-                cfg.accounts.push(Account { user: id, password_hash: hash, admin: get("admin") == "1", rights: Default::default() });
-            }
-            ("key", "add") if !id.is_empty() && !cfg.keys.iter().any(|k| k.label == id) => {
-                let key = auth::random_token();
-                cfg.keys.push(AccessKey { label: id, key_hash: auth::key_hash(&key), rights: Default::default() });
-                shown_key = Some(key);
-            }
-            ("account", "save") => {
-                let r = rights_from_form(&cfg);
-                if let Some(a) = cfg.accounts.iter_mut().find(|a| a.user == id) {
-                    a.rights = r;
-                }
-            }
-            ("key", "save") => {
-                let r = rights_from_form(&cfg);
-                if let Some(k) = cfg.keys.iter_mut().find(|k| k.label == id) {
-                    k.rights = r;
-                }
-            }
-            // Un administrateur ne peut pas retirer son propre compte (éviterait de se verrouiller dehors).
-            ("account", "remove") if id != w.display() => cfg.accounts.retain(|a| a.user != id),
-            ("key", "remove") => cfg.keys.retain(|k| k.label != id),
-            _ => return forbidden(&st),
-        }
-        if let Err(e) = cfg.save(&st.data_dir) {
-            log::error!("Configuration non enregistrée : {e}");
-        }
-    }
-    log::info!("Administration web par {} : {kind} {action}", w.display());
-    if let Some(key) = shown_key {
-        // La clé n'est montrée qu'une fois : seule son empreinte est conservée.
-        let body = format!(
-            "<h1>{}</h1><div class=\"card\"><p>{}</p><p><code>/key/{}</code></p></div><p><a href=\"/admin\">{}</a></p>",
-            esc(&st.t("web.key_created")),
-            esc(&st.t("web.key_once")),
-            esc(&key),
-            esc(&st.t("web.back"))
-        );
-        return page(&st, &st.t("web.key_created"), &body).into_response();
-    }
-    Redirect::to("/admin").into_response()
 }
 
 // ─── WebDAV ───────────────────────────────────────────────────────────────────

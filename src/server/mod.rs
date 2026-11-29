@@ -4,7 +4,9 @@
 //! démarre et l'arrête. La configuration est partagée : un droit modifié dans
 //! l'application s'applique à la requête suivante, sans redémarrage.
 
+mod admin;
 mod api;
+mod control;
 mod files;
 mod journal;
 pub mod mdns;
@@ -15,6 +17,7 @@ pub mod web;
 mod zipstream;
 
 use crate::config::Config;
+pub use control::{ControlRequest, Wake};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
@@ -31,6 +34,7 @@ pub struct Server {
     handle: axum_server::Handle,
     thread: Option<std::thread::JoinHandle<()>>,
     announcer: Option<mdns::Announcer>,
+    control: Arc<control::Control>,
     pub info: Running,
 }
 
@@ -91,7 +95,14 @@ pub fn local_ips() -> Vec<IpAddr> {
 }
 
 impl Server {
+    #[cfg(test)]
     pub fn start(cfg: Arc<RwLock<Config>>, data_dir: PathBuf, texts: crate::lang::Lang) -> Result<Self, String> {
+        Self::start_with(cfg, data_dir, texts, None)
+    }
+
+    /// Démarre le serveur ; `wake` est appelé quand la page d'administration web demande
+    /// un arrêt ou un redémarrage (pour que l'application s'en occupe sans attendre).
+    pub fn start_with(cfg: Arc<RwLock<Config>>, data_dir: PathBuf, texts: crate::lang::Lang, wake: Option<Wake>) -> Result<Self, String> {
         let settings = cfg.read().map_err(|e| e.to_string())?.server.clone();
         // Carte dédiée : seules ses adresses sont utilisées (écoute, annonce, certificat).
         let dedicated = if settings.lan && !settings.interface.is_empty() {
@@ -120,7 +131,8 @@ impl Server {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let tls = if settings.https { Some(tls::load_or_create(&data_dir, &settings.machine_name, &ips)?) } else { None };
         let fingerprint = tls.as_ref().map(|t| t.fingerprint.clone());
-        let state = Arc::new(web::AppState::new(cfg, data_dir, settings.https, texts));
+        let control = Arc::new(control::Control::new(wake));
+        let state = Arc::new(web::AppState::new(cfg, data_dir, settings.https, texts, control.clone()));
         let app = web::router(state).into_make_service_with_connect_info::<SocketAddr>();
         let handle = axum_server::Handle::new();
         let h = handle.clone();
@@ -183,7 +195,12 @@ impl Server {
         };
         log::info!("Serveur démarré sur {addr} ({scheme})");
         let announced = announcer.is_some();
-        Ok(Self { handle, thread: Some(thread), announcer, info: Running { urls, fingerprint, announced } })
+        Ok(Self { handle, thread: Some(thread), announcer, control, info: Running { urls, fingerprint, announced } })
+    }
+
+    /// Demande d'arrêt ou de redémarrage déposée par la page d'administration web.
+    pub fn take_request(&self) -> Option<ControlRequest> {
+        self.control.take()
     }
 
     pub fn stop(mut self) {

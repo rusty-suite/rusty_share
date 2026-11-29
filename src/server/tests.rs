@@ -55,6 +55,12 @@ fn start() -> Fixture {
                 rights: [("docs".to_string(), Right::Read), ("lot".to_string(), Right::ReadWrite)].into(),
             },
             Account {
+                user: "chef".into(),
+                password_hash: auth::hash_password("motdepasse-chef").unwrap(),
+                admin: true,
+                rights: Default::default(),
+            },
+            Account {
                 user: "bob".into(),
                 password_hash: auth::hash_password("motdepasse-bob").unwrap(),
                 admin: false,
@@ -411,4 +417,163 @@ fn web_preview_is_safe() {
     }
     // Le téléchargement normal reste une pièce jointe.
     assert!(get("/files/docs/page.html").call().unwrap().header("content-disposition").unwrap().starts_with("attachment"));
+}
+
+// ─── Administration web ───────────────────────────────────────────────────────
+
+/// Jeton CSRF d'une session d'administration (lu dans la page /admin).
+fn admin_csrf(f: &Fixture, cookie: &str) -> String {
+    let page = agent().get(&format!("{}/admin", f.base)).set("Cookie", cookie).call().unwrap().into_string().unwrap();
+    page.split("name=\"csrf\" value=\"").nth(1).expect("jeton CSRF dans /admin").split('"').next().unwrap().to_string()
+}
+
+fn admin_post(f: &Fixture, cookie: &str, path: &str, form: &[(&str, &str)]) -> (u16, Option<String>) {
+    match agent().post(&format!("{}{path}", f.base)).set("Cookie", cookie).send_form(form) {
+        Ok(r) => (r.status(), r.header("location").map(str::to_string)),
+        Err(ureq::Error::Status(code, r)) => (code, r.header("location").map(str::to_string)),
+        Err(e) => panic!("{e}"),
+    }
+}
+
+#[test]
+fn web_admin_requires_the_admin_role_and_csrf() {
+    let f = start();
+    let chef = login(&f, "chef", "motdepasse-chef").expect("connexion");
+    let anna = login(&f, "anna", "motdepasse-anna").expect("connexion");
+    let token = admin_csrf(&f, &chef);
+
+    // Sans session : connexion ; compte ordinaire : refusé, même avec un jeton valide ; clé : refusée.
+    assert_eq!(status(agent().get(&format!("{}/admin", f.base)).call()), 303);
+    assert_eq!(status(agent().get(&format!("{}/admin", f.base)).set("Cookie", &anna).call()), 403);
+    let key_cookie = agent().get(&format!("{}/key/{}", f.base, f.key)).call().unwrap().header("set-cookie").unwrap().split(';').next().unwrap().to_string();
+    assert_eq!(status(agent().get(&format!("{}/admin", f.base)).set("Cookie", &key_cookie).call()), 403);
+    for (cookie, path, form) in [
+        (&anna, "/admin", vec![("csrf", token.as_str()), ("kind", "account"), ("action", "add"), ("id", "pirate"), ("password", "un-bon-mot-de-passe")]),
+        (&key_cookie, "/admin", vec![("csrf", token.as_str()), ("kind", "share"), ("action", "create"), ("source", "docs"), ("id", "x")]),
+        (&anna, "/admin/server", vec![("csrf", token.as_str()), ("action", "stop"), ("confirmed", "1")]),
+    ] {
+        assert_eq!(admin_post(&f, cookie, path, &form).0, 403, "{path}");
+    }
+    assert!(f.cfg.read().unwrap().accounts.iter().all(|a| a.user != "pirate") && f.cfg.read().unwrap().share("x").is_none());
+    assert_eq!(f.server.as_ref().unwrap().take_request(), None);
+
+    // CSRF obligatoire pour un administrateur aussi.
+    for bad in [None, Some("faux")] {
+        let mut form = vec![("kind", "account"), ("action", "add"), ("id", "pirate"), ("password", "un-bon-mot-de-passe")];
+        if let Some(b) = bad {
+            form.push(("csrf", b));
+        }
+        assert_eq!(admin_post(&f, &chef, "/admin", &form).0, 403, "csrf {bad:?}");
+    }
+    assert!(f.cfg.read().unwrap().accounts.iter().all(|a| a.user != "pirate"));
+    assert_eq!(admin_post(&f, &chef, "/admin/server", &[("csrf", "faux"), ("action", "restart"), ("confirmed", "1")]).0, 403);
+    assert_eq!(f.server.as_ref().unwrap().take_request(), None);
+}
+
+#[test]
+fn web_admin_manages_accounts_roles_and_shares() {
+    let f = start();
+    let chef = login(&f, "chef", "motdepasse-chef").expect("connexion");
+    let token = admin_csrf(&f, &chef);
+    let post = |form: &[(&str, &str)]| {
+        let mut all = vec![("csrf", token.as_str())];
+        all.extend_from_slice(form);
+        admin_post(&f, &chef, "/admin", &all)
+    };
+
+    // La page n'expose jamais de chemin du disque.
+    let page = agent().get(&format!("{}/admin", f.base)).set("Cookie", &chef).call().unwrap().into_string().unwrap();
+    assert!(page.contains("docs") && !page.contains(&f.data.display().to_string()) && !page.contains("rusty_share_e2e"));
+
+    // Nouveau compte (rôle administrateur) : il peut se connecter et administrer.
+    let (code, loc) = post(&[("kind", "account"), ("action", "add"), ("id", "chef2"), ("password", "un-bon-mot-de-passe"), ("role", "admin")]);
+    assert_eq!((code, loc.as_deref()), (303, Some("/admin?m=ok")));
+    let chef2 = login(&f, "chef2", "un-bon-mot-de-passe").expect("connexion chef2");
+    assert_eq!(status(agent().get(&format!("{}/admin", f.base)).set("Cookie", &chef2).call()), 200);
+    // Doublon, mot de passe trop court : refus expliqué.
+    assert_eq!(post(&[("kind", "account"), ("action", "add"), ("id", "chef2"), ("password", "un-bon-mot-de-passe")]).1.as_deref(), Some("/admin?m=exists"));
+    assert_eq!(post(&[("kind", "account"), ("action", "add"), ("id", "zoe"), ("password", "court")]).1.as_deref(), Some("/admin?m=password"));
+
+    // Rétrogradation : s'applique tout de suite, même à une session déjà ouverte.
+    let (code, loc) = post(&[("kind", "account"), ("action", "save"), ("id", "chef2"), ("role", "user"), ("r:docs", "Read")]);
+    assert_eq!((code, loc.as_deref()), (303, Some("/admin?m=ok")));
+    assert_eq!(status(agent().get(&format!("{}/admin", f.base)).set("Cookie", &chef2).call()), 403, "ancienne session d'administrateur");
+    assert_eq!(admin_post(&f, &chef2, "/admin", &[("csrf", token.as_str()), ("kind", "account"), ("action", "remove"), ("id", "chef")]).0, 403);
+    assert!(f.cfg.read().unwrap().accounts.iter().any(|a| a.user == "chef"));
+    // Garde-fous : ni auto-suppression ni auto-rétrogradation.
+    assert_eq!(post(&[("kind", "account"), ("action", "remove"), ("id", "chef")]).1.as_deref(), Some("/admin?m=own"));
+    assert_eq!(post(&[("kind", "account"), ("action", "save"), ("id", "chef"), ("role", "user")]).1.as_deref(), Some("/admin?m=own"));
+    assert!(f.cfg.read().unwrap().accounts.iter().any(|a| a.user == "chef" && a.admin));
+
+    // Droits par partage : un compte supprimé ne se connecte plus.
+    assert_eq!(post(&[("kind", "account"), ("action", "remove"), ("id", "chef2")]).1.as_deref(), Some("/admin?m=ok"));
+    assert!(login(&f, "chef2", "un-bon-mot-de-passe").is_none());
+
+    // Partages : seulement à partir d'un dossier déjà partagé (par son nom), jamais un chemin.
+    let outside = f.data.join("secret").display().to_string();
+    for (source, extra) in [(outside.as_str(), ""), ("../secret", ""), ("secret-inconnu", ""), ("lot", "")] {
+        let (_, loc) = post(&[("kind", "share"), ("action", "create"), ("source", source), ("id", &format!("pirate{extra}"))]);
+        assert_eq!(loc.as_deref(), Some("/admin?m=invalid"), "{source}");
+    }
+    assert!(f.cfg.read().unwrap().share("pirate").is_none());
+    let (_, loc) = post(&[("kind", "share"), ("action", "create"), ("source", "docs"), ("id", "docs-lecture"), ("read_only", "1"), ("path", outside.as_str())]);
+    assert_eq!(loc.as_deref(), Some("/admin?m=ok"));
+    {
+        let cfg = f.cfg.read().unwrap();
+        let s = cfg.share("docs-lecture").unwrap();
+        assert_eq!(s.path, f.data.join("docs"), "le champ path du formulaire est ignoré");
+        assert!(s.read_only && s.via_web);
+    }
+    // Personne n'y a accès avant que les droits soient réglés ; ensuite bob y lit sans écrire.
+    let bob = login(&f, "bob", "motdepasse-bob").expect("connexion");
+    assert_eq!(status(agent().get(&format!("{}/files/docs-lecture/", f.base)).set("Cookie", &bob).call()), 403);
+    assert_eq!(post(&[("kind", "account"), ("action", "save"), ("id", "bob"), ("role", "user"), ("r:docs", "ReadWrite"), ("r:docs-lecture", "ReadWrite")]).1.as_deref(), Some("/admin?m=ok"));
+    let ro = agent().get(&format!("{}/files/docs-lecture/", f.base)).set("Cookie", &bob).call().unwrap().into_string().unwrap();
+    assert!(ro.contains("a.txt") && ro.contains("data-write=\"0\""), "partage en lecture seule");
+    // Un partage du bureau ne se retire pas depuis le web ; celui créé ici, oui (droits compris).
+    assert_eq!(post(&[("kind", "share"), ("action", "remove"), ("id", "docs")]).1.as_deref(), Some("/admin?m=invalid"));
+    assert_eq!(post(&[("kind", "share"), ("action", "remove"), ("id", "docs-lecture")]).1.as_deref(), Some("/admin?m=ok"));
+    let cfg = f.cfg.read().unwrap();
+    assert!(cfg.share("docs-lecture").is_none() && cfg.share("docs").is_some());
+    assert!(cfg.accounts.iter().all(|a| !a.rights.contains_key("docs-lecture")));
+    // La configuration est enregistrée sur le disque.
+    assert!(Config::load(&f.data).accounts.iter().any(|a| a.user == "bob"));
+}
+
+#[test]
+fn web_admin_server_control_needs_confirmation() {
+    let f = start();
+    let chef = login(&f, "chef", "motdepasse-chef").expect("connexion");
+    let token = admin_csrf(&f, &chef);
+    let server = f.server.as_ref().unwrap();
+
+    // Première étape : page de confirmation, rien n'est demandé.
+    for action in ["restart", "stop"] {
+        let r = agent().post(&format!("{}/admin/server", f.base)).set("Cookie", &chef).send_form(&[("csrf", &token), ("action", action)]).unwrap();
+        let page = r.into_string().unwrap();
+        assert!(page.contains("name=\"confirmed\"") && page.contains(action), "{page}");
+        assert_eq!(server.take_request(), None, "{action} sans confirmation");
+    }
+    // Action inconnue ou confirmation sans jeton : refusé.
+    assert_eq!(admin_post(&f, &chef, "/admin/server", &[("csrf", &token), ("action", "format"), ("confirmed", "1")]).0, 403);
+    assert_eq!(admin_post(&f, &chef, "/admin/server", &[("action", "stop"), ("confirmed", "1")]).0, 403);
+    assert_eq!(server.take_request(), None);
+    // Deuxième étape : la demande est déposée pour l'application.
+    let r = agent().post(&format!("{}/admin/server", f.base)).set("Cookie", &chef).send_form(&[("csrf", &token), ("action", "restart"), ("confirmed", "1")]).unwrap();
+    assert!(r.into_string().unwrap().contains("refresh"));
+    assert_eq!(server.take_request(), Some(super::ControlRequest::Restart));
+    admin_post(&f, &chef, "/admin/server", &[("csrf", &token), ("action", "stop"), ("confirmed", "1")]);
+    assert_eq!(server.take_request(), Some(super::ControlRequest::Stop));
+    assert_eq!(server.take_request(), None);
+}
+
+#[test]
+fn web_login_is_rate_limited() {
+    let f = start();
+    for _ in 0..crate::auth::MAX_FAILURES {
+        assert!(login(&f, "anna", "mauvais").is_none());
+    }
+    // Adresse bloquée : même le bon mot de passe est refusé (429), et la clé aussi.
+    assert_eq!(status(agent().post(&format!("{}/login", f.base)).send_form(&[("user", "anna"), ("password", "motdepasse-anna")])), 429);
+    assert_eq!(status(agent().get(&format!("{}/key/{}", f.base, f.key)).call()), 429);
 }

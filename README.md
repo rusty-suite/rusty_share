@@ -22,7 +22,10 @@ Part of the **Rusty Suite**.
     items go to an internal trash (restorable, purged after N days);
   - preview of images, PDF, audio, video, text and Markdown (rendered safely, with a
     *Plain text* mode).
-  Administrators also get a web administration page.
+  Administrators also get a web administration page: add or remove accounts, change a
+  role or a password, set the rights of each account and key on each share, create extra
+  shares from folders already shared in the program (never from a typed path), and
+  restart or stop the server (with a confirmation step). Every action is logged.
 - **WebDAV**: mount `https://<server>/dav/<share>/` as a network drive (Windows,
   macOS, Linux, mobile apps). With a key, sign in as `key` with the key as password.
 - **HTTPS by default** with a self-signed certificate created on first start (its
