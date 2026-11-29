@@ -8,6 +8,15 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.1.2] - 2026-11-29
+
+### Corrigé
+- Le lien de connexion d'une clé d'accès est affiché en entier à sa création, avec un
+  bouton pour le copier ; « Nouveau lien de connexion » crée une nouvelle clé et rend
+  l'ancienne inutilisable.
+- Après un clic dans le champ « Dossier ou lecteur », le champ « Nom dans l'adresse »
+  est de nouveau sélectionnable (rusty_kit v0.3.4).
+
 ## [0.1.1] - 2026-11-28
 
 ### Ajouté
