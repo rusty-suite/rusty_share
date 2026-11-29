@@ -51,6 +51,7 @@ igd-next = "0.18"
 ureq = "2"
 
 [dev-dependencies]
+tempfile = "3"
 
 [build-dependencies]
 winresource = "0.1"

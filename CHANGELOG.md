@@ -8,6 +8,9 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Corrigé
+- Données préservées à la mise à jour : un `share.toml` (partages, comptes, clés d'accès) illisible n'est plus remplacé par une configuration vide à la prochaine sauvegarde ; chaque section est lue séparément, une copie `share.toml.bak-<date>` est conservée et un avertissement s'affiche. Les réglages du serveur partiels (anciens fichiers) sont complétés par leurs valeurs par défaut.
+
 ## [0.3.0] - 2026-11-29
 
 ### Ajouté
