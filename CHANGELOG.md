@@ -9,6 +9,7 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 ## [Non publié]
 
 ### Ajouté
+- Accès depuis l'extérieur (désactivé par défaut) : avertissement de risque, redirection de port UPnP retirée à l'arrêt, consignes de redirection manuelle en cas d'échec, adresse publique (routeur d'abord, service externe optionnel, une fois par activation), guide reverse proxy dans le README.
 - Administration web : changer le rôle d'un compte (utilisateur / administrateur), changer un mot de passe, créer un compte avec son rôle ; garde-fous (ni auto-suppression, ni auto-rétrogradation, toujours un administrateur).
 - Administration web : créer d'autres partages uniquement à partir d'un dossier déjà partagé depuis le programme de bureau (désigné par son nom, jamais par un chemin) ; seuls ces partages se retirent depuis le web, avec leurs droits.
 - Administration web : redémarrer ou arrêter le serveur, avec une étape de confirmation côté serveur ; toutes les actions d'administration sont journalisées.

@@ -65,6 +65,11 @@ pub struct Forms {
 
 pub struct App {
     ctx: egui::Context,
+    /// Redirection de port UPnP en cours (accès depuis l'extérieur).
+    pub remote: Option<crate::remote::Mapping>,
+    /// Fenêtre d'avertissement de risque avant d'activer l'accès extérieur.
+    pub show_remote_warning: bool,
+    pub remote_ack: bool,
     pub lang: Lang,
     pub work_dir: PathBuf,
     pub settings: Settings,
@@ -109,6 +114,9 @@ impl App {
         let web = [config.web.max_upload_mb, config.web.zip_max_mb, config.web.zip_max_entries, config.web.trash_days].map(|v| v.to_string());
         let mut app = Self {
             ctx: cc.egui_ctx.clone(),
+            remote: None,
+            show_remote_warning: false,
+            remote_ack: false,
             lang,
             work_dir,
             settings,
@@ -213,6 +221,10 @@ impl App {
     }
 
     pub fn stop_server(&mut self) {
+        // La redirection du routeur est retirée avant l'arrêt : aucune trace après la fermeture.
+        if let Some(m) = self.remote.take() {
+            m.stop();
+        }
         if let Some(s) = self.server.take() {
             s.stop();
         }
@@ -284,6 +296,21 @@ impl App {
         }
     }
 
+    /// Démarre ou arrête la redirection de port selon le réglage et l'état du serveur.
+    fn sync_remote(&mut self) {
+        let (enabled, lookup) = self.config.read().map(|c| (c.remote.enabled, c.remote.public_ip_lookup)).unwrap_or((false, false));
+        let target = self.server.as_ref().and_then(|s| s.info.lan_ip.map(|ip| std::net::SocketAddr::new(ip.into(), s.info.port)));
+        match (enabled.then_some(target).flatten(), self.remote.is_some()) {
+            (Some(local), false) => self.remote = Some(crate::remote::Mapping::start(local, lookup, user_agent())),
+            (None, true) => {
+                if let Some(m) = self.remote.take() {
+                    m.stop();
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Exécute l'arrêt ou le redémarrage demandé depuis la page d'administration web.
     fn poll_web_requests(&mut self, now: f64) {
         use crate::server::ControlRequest;
@@ -332,6 +359,7 @@ impl App {
             self.save_settings();
             self.reload_language(ctx);
         }
+        crate::ui::remote::warning_dialog(self, ctx);
         let info = self.app_info();
         ui_kit::about_window(ctx, &mut self.show_about, &tr, &info, LICENSE, REPOSITORY, AUTHORS);
         // Fenêtre Paramètres (rouage) : réglage « Rechercher les mises à jour », enregistré
@@ -382,6 +410,7 @@ impl eframe::App for App {
         self.zones.begin_frame(ctx);
         self.poll_kit(ctx);
         self.poll_web_requests(now);
+        self.sync_remote();
 
         let languages = self.lang.tf("kit.languages_count", &[("count", &rusty_core::lang::STEMS.len().to_string())]);
         let update_version = self.update.as_ref().map(|r| r.version.clone());
