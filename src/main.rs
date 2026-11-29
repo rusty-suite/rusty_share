@@ -15,6 +15,7 @@ mod firewall;
 mod lang;
 mod paths;
 mod remote;
+mod safe_io;
 mod server;
 mod ui;
 

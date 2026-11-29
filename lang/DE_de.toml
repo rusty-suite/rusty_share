@@ -3,6 +3,8 @@ lang_name = "Deutsch (Deutschland)"
 
 [app]
 description = "Ordner und Laufwerke im lokalen Netzwerk freigeben"
+data_unreadable_title = "Datendatei nicht lesbar"
+data_unreadable = "Einige Daten konnten nicht gelesen werden und blieben unverändert. Eine Kopie wurde gespeichert: {files}"
 
 [nav]
 shares = "Freigaben"
