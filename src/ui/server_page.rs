@@ -149,6 +149,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     };
                 }
             }
+            // Comment retirer le certificat des autres appareils (rien n'est installé par ce programme).
+            ui.label(Text::Caption.rich(lang.t("server.certificate_remove")).color(tk::TEXT_MUTED));
         });
     }
 }

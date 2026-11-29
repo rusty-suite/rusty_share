@@ -8,6 +8,10 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- Paramètres : détection des règles du pare-feu Windows créées pour ce programme et bouton « Retirer la règle du pare-feu » (confirmation administrateur, uniquement les règles de cet exécutable).
+- Page Serveur et README : comment retirer le certificat installé sur d'autres appareils.
+
 ## [0.2.0] - 2026-11-29
 
 ### Ajouté

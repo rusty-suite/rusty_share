@@ -84,6 +84,7 @@ pub struct App {
     args_rx: Receiver<Vec<String>>,
     pub section: Section,
     pub forms: Forms,
+    pub firewall: crate::ui::firewall::State,
 }
 
 impl App {
@@ -125,6 +126,7 @@ impl App {
             args_rx,
             section: Section::Shares,
             forms: Forms { port, ..Forms::default() },
+            firewall: Default::default(),
         };
         if let Some(v) = rolled_back {
             let text = app.lang.tf("kit.update_restored_text", &[("version", &v)]);
@@ -311,6 +313,11 @@ impl App {
         // Fenêtre Paramètres (rouage) : réglage « Rechercher les mises à jour », enregistré
         // avec les autres paramètres et lu au démarrage (voir `check_updates`).
         let mut show_settings = self.show_settings;
+        if !show_settings {
+            // Fermée : la prochaine ouverture relit l'état du pare-feu.
+            self.firewall.reset();
+        }
+        let firewall = &mut self.firewall;
         let mut check_updates = self.settings.common.check_updates;
         ui_kit::dialog(
             ctx,
@@ -327,6 +334,7 @@ impl App {
                     &lang.t("kit.update_on"),
                     &lang.t("kit.update_off"),
                 );
+                crate::ui::firewall::show(firewall, ui, &lang);
             },
             |_| {},
         );

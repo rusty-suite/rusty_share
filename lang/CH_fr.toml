@@ -105,6 +105,7 @@ certificate = "Certificat pour les autres appareils"
 certificate_help = "Pour monter un partage en lecteur réseau sous Windows, ou supprimer l'avertissement du navigateur, installez ce certificat comme autorité racine de confiance sur l'appareil."
 export_cert = "Enregistrer le certificat"
 cert_saved = "Certificat enregistré"
+certificate_remove = "Certificat installé sur d'autres appareils : pour le retirer, ouvrez le gestionnaire de certificats (Windows : certmgr.msc, Autorités de certification racines de confiance > Certificats ; macOS : Trousseau d'accès ; Linux : supprimez le fichier .crt puis lancez update-ca-certificates) et supprimez le certificat Rusty Share (voir son empreinte ci-dessus)."
 
 [web]
 login = "Se connecter"
@@ -140,6 +141,20 @@ key_label = "Nom de la clé"
 key_help = "La clé n'est montrée qu'une fois, à sa création."
 key_created = "Clé d'accès créée"
 key_once = "Copiez cette adresse maintenant, elle ne sera plus montrée (à ajouter après l'adresse du serveur) :"
+
+[firewall]
+title = "Pare-feu Windows"
+help = "Quand vous avez accepté l'invite de Windows au premier démarrage, Windows a créé une règle pour ce programme. Elle reste dans le pare-feu même après la suppression du programme."
+checking = "Vérification du pare-feu..."
+none = "Aucune règle de pare-feu trouvée pour ce programme."
+found = "{count} règle(s) de pare-feu trouvée(s) pour ce programme :"
+remove = "Retirer la règle du pare-feu"
+recheck = "Vérifier à nouveau"
+admin_help = "Le retrait demande les droits administrateur : Windows vous demandera de confirmer. Seules les règles de ce programme sont retirées, jamais celles d'autres programmes."
+removed = "Règle du pare-feu retirée"
+denied = "Retrait annulé : les droits administrateur n'ont pas été accordés."
+remaining = "{count} règle(s) subsistent. Réessayez."
+failed = "Le pare-feu n'a pas pu être lu ou modifié"
 
 [error]
 save = "Les réglages n'ont pas pu être enregistrés"

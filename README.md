@@ -42,6 +42,21 @@ Windows mounts WebDAV over HTTPS only if it trusts the certificate. In **Server*
 the certificate and install it on the client computer as a *trusted root certification
 authority*, then map `https://<name>.local:8443/dav/<share>/` as a network drive.
 
+## Removing every trace
+
+- **Windows firewall**: the first time the server starts, Windows asks to allow the
+  program; accepting creates a rule that stays after the program is deleted. Open the
+  settings (gear), section *Windows firewall*, and use **Remove the firewall rule**
+  (administrator confirmation required). Only the rules of this exact program are
+  touched, never those of other programs.
+- **Certificate on other devices**: nothing is installed by this program, but if you
+  installed the certificate on a client, remove it there: Windows `certmgr.msc` >
+  *Trusted Root Certification Authorities* > *Certificates* (match the fingerprint shown
+  in **Server**); macOS *Keychain Access*; Linux delete the `.crt` file from
+  `/usr/local/share/ca-certificates/` and run `update-ca-certificates --fresh`.
+- Data (accounts, keys, certificate) lives in the `rusty_share-data` folder: delete it to
+  forget everything.
+
 ## Licence
 
 GNU GPL v3 or later.
@@ -60,3 +75,18 @@ monter un partage en lecteur réseau. Accès par compte ou par clé, droit par p
 - Mots de passe en Argon2id, clés montrées une seule fois, chemins vérifiés, fichiers
   servis en téléchargement, aucun JavaScript, blocage après essais ratés.
 - 7 langues, interface Rusty Suite, mise à jour vérifiée, **portable**.
+
+## Ne laisser aucune trace
+
+- **Pare-feu Windows** : au premier démarrage du serveur, Windows demande d'autoriser le
+  programme ; accepter crée une règle qui reste après la suppression du programme. Ouvrez
+  les paramètres (rouage), section *Pare-feu Windows*, et cliquez sur **Retirer la règle
+  du pare-feu** (confirmation administrateur requise). Seules les règles de ce programme
+  exact sont touchées, jamais celles d'autres programmes.
+- **Certificat sur les autres appareils** : ce programme n'installe rien, mais si vous
+  avez installé le certificat sur un poste, retirez-le là-bas : Windows `certmgr.msc` >
+  *Autorités de certification racines de confiance* > *Certificats* (comparez l'empreinte
+  affichée dans **Serveur**) ; macOS *Trousseau d'accès* ; Linux supprimez le fichier
+  `.crt` de `/usr/local/share/ca-certificates/` puis `update-ca-certificates --fresh`.
+- Les données (comptes, clés, certificat) sont dans le dossier `rusty_share-data` :
+  supprimez-le pour tout oublier.

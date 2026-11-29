@@ -105,6 +105,7 @@ certificate = "Zertifikat für die anderen Geräte"
 certificate_help = "Um eine Freigabe unter Windows als Netzlaufwerk einzubinden oder die Browserwarnung zu entfernen, installieren Sie dieses Zertifikat auf dem Gerät als vertrauenswürdige Stammzertifizierungsstelle."
 export_cert = "Zertifikat speichern"
 cert_saved = "Zertifikat gespeichert"
+certificate_remove = "Auf anderen Geräten installiertes Zertifikat: Zum Entfernen den Zertifikatsmanager öffnen (Windows: certmgr.msc, Vertrauenswürdige Stammzertifizierungsstellen > Zertifikate; macOS: Schlüsselbundverwaltung; Linux: .crt-Datei löschen und update-ca-certificates ausführen) und das Rusty-Share-Zertifikat löschen (Fingerabdruck siehe oben)."
 
 [web]
 login = "Anmelden"
@@ -140,6 +141,20 @@ key_label = "Name des Schlüssels"
 key_help = "Der Schlüssel wird nur einmal angezeigt, bei der Erstellung."
 key_created = "Zugriffsschlüssel erstellt"
 key_once = "Kopieren Sie diese Adresse jetzt, sie wird nicht erneut angezeigt (an die Adresse des Servers anhängen):"
+
+[firewall]
+title = "Windows-Firewall"
+help = "Wenn Sie beim ersten Start die Windows-Abfrage bestätigt haben, hat Windows eine Regel für dieses Programm angelegt. Sie bleibt in der Firewall, auch wenn das Programm gelöscht wird."
+checking = "Firewall wird geprüft ..."
+none = "Keine Firewall-Regel für dieses Programm gefunden."
+found = "{count} Firewall-Regel(n) für dieses Programm gefunden:"
+remove = "Firewall-Regel entfernen"
+recheck = "Erneut prüfen"
+admin_help = "Zum Entfernen sind Administratorrechte nötig: Windows bittet um Bestätigung. Es werden nur die Regeln dieses Programms entfernt, nie die anderer Programme."
+removed = "Firewall-Regel entfernt"
+denied = "Entfernen abgebrochen: Administratorrechte wurden nicht erteilt."
+remaining = "{count} Regel(n) sind noch vorhanden. Versuchen Sie es erneut."
+failed = "Die Firewall konnte nicht gelesen oder geändert werden"
 
 [error]
 save = "Die Einstellungen konnten nicht gespeichert werden"
