@@ -131,6 +131,42 @@ pub fn dns_label(s: &str) -> String {
     out.trim_matches('-').chars().take(63).collect::<String>().trim_end_matches('-').to_string()
 }
 
+/// Limites de la vue web (envoi, archive zip, corbeille). Relues à chaque requête :
+/// un changement dans l'application s'applique sans redémarrer le serveur.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WebSettings {
+    /// Taille maximale d'un fichier envoyé depuis le navigateur, en Mo (0 = sans limite).
+    pub max_upload_mb: u32,
+    /// Taille maximale d'une archive zip de dossier, en Mo (0 = sans limite).
+    pub zip_max_mb: u32,
+    /// Nombre maximal d'éléments dans une archive zip (0 = sans limite).
+    pub zip_max_entries: u32,
+    /// Jours de conservation des éléments supprimés (0 = jamais purgés).
+    pub trash_days: u32,
+}
+
+impl Default for WebSettings {
+    fn default() -> Self {
+        Self { max_upload_mb: 2048, zip_max_mb: 4096, zip_max_entries: 10_000, trash_days: 30 }
+    }
+}
+
+const MB: u64 = 1024 * 1024;
+
+impl WebSettings {
+    /// Limite d'envoi en octets (`None` = sans limite).
+    pub fn max_upload_bytes(&self) -> Option<u64> {
+        (self.max_upload_mb > 0).then(|| u64::from(self.max_upload_mb) * MB)
+    }
+    pub fn zip_max_bytes(&self) -> Option<u64> {
+        (self.zip_max_mb > 0).then(|| u64::from(self.zip_max_mb) * MB)
+    }
+    pub fn zip_max_entries(&self) -> Option<usize> {
+        (self.zip_max_entries > 0).then_some(self.zip_max_entries as usize)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
@@ -141,6 +177,8 @@ pub struct Config {
     pub keys: Vec<AccessKey>,
     #[serde(default)]
     pub server: ServerSettings,
+    #[serde(default)]
+    pub web: WebSettings,
 }
 
 impl Config {

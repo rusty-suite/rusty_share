@@ -9,8 +9,19 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 ## [Non publié]
 
 ### Ajouté
+- Vue web : envoi de fichiers par glisser-déposer depuis l'ordinateur (droit d'écriture, progression, taille maximale réglable, jamais d'écrasement).
+- Vue web : bouton « Télécharger » pour l'élément sélectionné ; un dossier est envoyé en archive zip en flux, avec limites de taille et de nombre d'éléments.
+- Vue web : déplacement par glisser-déposer d'un élément sur un dossier ou sur le chemin (chemins revérifiés côté serveur).
+- Vue web : flèches précédent / suivant, dossier parent, Ctrl+Z pour annuler le dernier déplacement, renommage ou suppression (journal par session).
+- Corbeille interne dans le dossier de données : la suppression depuis le web est annulable, restauration depuis la page « Corbeille », purge après N jours (réglable).
+- Vue web : aperçu des images, PDF, audio, vidéo (avance rapide), texte et Markdown (rendu puis assaini, mode « Texte brut »), contenu isolé (`sandbox`, `nosniff`).
+- Page Serveur : limites de la vue web (envoi, zip, corbeille).
 - Paramètres : détection des règles du pare-feu Windows créées pour ce programme et bouton « Retirer la règle du pare-feu » (confirmation administrateur, uniquement les règles de cet exécutable).
 - Page Serveur et README : comment retirer le certificat installé sur d'autres appareils.
+
+### Modifié
+- Politique de sécurité : `script-src 'self'` (un seul fichier de script servi par le programme, aucun script en ligne) ; l'envoi par formulaire sans JavaScript reste possible.
+- La suppression depuis le web met l'élément à la corbeille au lieu de le détruire ; un renommage ne remplace plus un fichier existant.
 
 ## [0.2.0] - 2026-11-29
 

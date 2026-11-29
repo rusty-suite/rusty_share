@@ -59,6 +59,8 @@ pub struct Forms {
     /// Lecteurs détectés cochés pour un partage groupé.
     pub drives_checked: std::collections::BTreeSet<PathBuf>,
     pub port: String,
+    /// Limites de la vue web (saisies texte : upload Mo, zip Mo, zip éléments, jours de corbeille).
+    pub web: [String; 4],
 }
 
 pub struct App {
@@ -103,6 +105,7 @@ impl App {
         logo.play_launch(0.0);
         let config = Config::load(&work_dir);
         let port = config.server.port.to_string();
+        let web = [config.web.max_upload_mb, config.web.zip_max_mb, config.web.zip_max_entries, config.web.trash_days].map(|v| v.to_string());
         let mut app = Self {
             lang,
             work_dir,
@@ -125,7 +128,7 @@ impl App {
             install_rx: None,
             args_rx,
             section: Section::Shares,
-            forms: Forms { port, ..Forms::default() },
+            forms: Forms { port, web, ..Forms::default() },
             firewall: Default::default(),
         };
         if let Some(v) = rolled_back {

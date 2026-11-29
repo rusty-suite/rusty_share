@@ -1,16 +1,21 @@
 //! Pages web (connexion, navigation, téléchargement, envoi, administration) et WebDAV.
 //!
 //! Sécurité :
-//! - fichiers toujours servis en téléchargement (`attachment` + `nosniff`) : un fichier
-//!   HTML partagé ne peut pas s'exécuter sur l'origine du serveur ;
-//! - aucune ligne de JavaScript, politique de sécurité du contenu stricte ;
-//! - formulaires protégés par un jeton CSRF lié à la session ;
+//! - fichiers servis en téléchargement (`attachment` + `nosniff`) : un fichier HTML
+//!   partagé ne peut pas s'exécuter sur l'origine du serveur. Seule exception, la route
+//!   d'aperçu `/raw/` (types de contenu d'une liste blanche, `sandbox`, `nosniff`) ;
+//! - aucun script en ligne : le seul JavaScript est `/static/app.js` (`script-src 'self'`) ;
+//! - formulaires et requêtes de modification protégés par un jeton CSRF lié à la session
+//!   (champ de formulaire, ou en-tête `X-CSRF-Token` pour les routes `/api/`) ;
 //! - cookie de session HttpOnly, SameSite=Strict, Secure en HTTPS ;
 //! - droits relus dans la configuration à chaque requête ;
 //! - blocage temporaire d'une adresse après trop d'échecs de connexion.
 
 use crate::auth::{self, Sessions, Who};
 use crate::config::{valid_share_name, Account, AccessKey, Config, Right};
+use super::files;
+use super::journal::{Journal, Undo};
+use super::trash::{self, Trash};
 use crate::paths::{resolve, PathError};
 use axum::body::Body;
 use axum::extract::{ConnectInfo, Multipart, Path as UrlPath, Query, Request, State};
@@ -38,21 +43,56 @@ pub struct AppState {
     dav_cache: Mutex<HashMap<String, (Who, Instant)>>,
     /// Textes de l'interface web (langue de l'application).
     pub texts: crate::lang::Lang,
+    /// Journal d'annulation (Ctrl+Z), par session.
+    pub journal: Journal,
+    /// Corbeille interne (suppressions annulables).
+    pub trash: Trash,
+    /// Dernière purge de la corbeille (secondes Unix) : au plus une par heure.
+    last_purge: std::sync::atomic::AtomicU64,
 }
 
 impl AppState {
     pub fn new(cfg: Arc<RwLock<Config>>, data_dir: PathBuf, https: bool, texts: crate::lang::Lang) -> Self {
-        Self { cfg, data_dir, https, sessions: Sessions::default(), dav_cache: Mutex::new(HashMap::new()), texts }
+        let trash = Trash::new(&data_dir);
+        let st = Self {
+            cfg,
+            data_dir,
+            https,
+            sessions: Sessions::default(),
+            dav_cache: Mutex::new(HashMap::new()),
+            texts,
+            journal: Journal::default(),
+            trash,
+            last_purge: std::sync::atomic::AtomicU64::new(0),
+        };
+        st.purge_trash();
+        st
     }
-    fn t(&self, key: &str) -> String {
+    /// Purge la corbeille selon le réglage (au démarrage, puis au plus une fois par heure).
+    pub(super) fn purge_trash(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let now = trash::now_secs();
+        if now.saturating_sub(self.last_purge.load(Relaxed)) < 3600 {
+            return;
+        }
+        self.last_purge.store(now, Relaxed);
+        let n = self.trash.purge(self.config().web.trash_days, now);
+        if n > 0 {
+            log::info!("Corbeille : {n} élément(s) purgé(s)");
+        }
+    }
+    pub(super) fn t(&self, key: &str) -> String {
         self.texts.t(key)
     }
-    fn config(&self) -> Config {
+    pub(super) fn tf(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.texts.tf(key, args)
+    }
+    pub(super) fn config(&self) -> Config {
         self.cfg.read().map(|c| c.clone()).unwrap_or_default()
     }
 }
 
-type St = State<Arc<AppState>>;
+pub(super) type St = State<Arc<AppState>>;
 
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
@@ -72,6 +112,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/op/{share}/", post(op_root))
         .route("/op/{share}/{*path}", post(op))
         .route("/admin", get(admin).post(admin_post))
+        .merge(super::api::routes())
         .route("/dav/{share}", any(dav))
         .route("/dav/{share}/", any(dav))
         .route("/dav/{share}/{*path}", any(dav))
@@ -80,15 +121,18 @@ pub fn router(state: Arc<AppState>) -> Router {
         .layer(axum::extract::DefaultBodyLimit::disable())
 }
 
+/// Politique de sécurité des pages : rien n'est chargé hors du serveur, aucun script en
+/// ligne (le seul script est `/static/app.js`), aucune page ne peut être encadrée par un autre site.
+const PAGE_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; \
+connect-src 'self'; frame-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+
 async fn security_headers(mut res: Response) -> Response {
     let h = res.headers_mut();
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
-    h.insert("x-frame-options", HeaderValue::from_static("DENY"));
-    h.insert(
-        "content-security-policy",
-        HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'"),
-    );
+    // Valeurs par défaut : une route (l'aperçu `/raw/`) peut imposer les siennes.
+    h.entry("x-frame-options").or_insert(HeaderValue::from_static("DENY"));
+    h.entry("content-security-policy").or_insert(HeaderValue::from_static(PAGE_CSP));
     res
 }
 
@@ -99,19 +143,25 @@ pub fn esc(s: &str) -> String {
 }
 
 /// Encodage d'un segment d'adresse (noms de fichiers avec espaces, accents…).
-fn enc(s: &str) -> String {
+pub(super) fn enc(s: &str) -> String {
     percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string()
 }
 
-fn enc_path(parts: &[&str]) -> String {
+pub(super) fn enc_path(parts: &[&str]) -> String {
     parts.iter().filter(|p| !p.is_empty()).map(|p| enc(p)).collect::<Vec<_>>().join("/")
 }
 
 /// Mise en page commune, couleurs de la charte Rusty Suite.
-fn page(st: &AppState, title: &str, body: &str) -> Html<String> {
+pub(super) fn page(st: &AppState, title: &str, body: &str) -> Html<String> {
+    page_with(st, title, body, "", false)
+}
+
+/// Variante avec attributs de `<body>` (données pour le script) et script de la vue fichiers.
+pub(super) fn page_with(st: &AppState, title: &str, body: &str, body_attrs: &str, script: bool) -> Html<String> {
+    let script = if script { "<script src=\"/static/app.js\" defer></script>" } else { "" };
     Html(format!(
         r#"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title} - Rusty Share</title><style>
+<title>{title} - Rusty Share</title>{script}<style>
 body{{margin:0;background:#0B1120;color:#F1F5F9;font:15px/1.5 Inter,"Segoe UI",Arial,sans-serif}}
 main{{max-width:960px;margin:0 auto;padding:24px 16px}}a{{color:#2DD4BF}}h1{{font-size:22px;margin:0 0 4px}}
 .card{{background:#111827;border:1px solid #263042;border-radius:10px;padding:16px;margin:16px 0}}
@@ -119,7 +169,13 @@ main{{max-width:960px;margin:0 auto;padding:24px 16px}}a{{color:#2DD4BF}}h1{{fon
 input,select,button{{font:inherit;color:#F1F5F9;background:#0F172A;border:1px solid #3B4A63;border-radius:6px;padding:6px 10px}}
 button{{background:#F97316;color:#111827;border:0;font-weight:600;cursor:pointer}}button.alt{{background:#1A2333;color:#F1F5F9;border:1px solid #3B4A63}}
 form.inline{{display:inline}}.top{{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}}
-.err{{color:#FCA5A5}}</style></head><body><main>{body}</main></body></html>"#,
+.err{{color:#FCA5A5}}button:disabled{{opacity:.45;cursor:default}}a.btn{{display:inline-block;text-decoration:none;font-weight:600;background:#1A2333;color:#F1F5F9;border:1px solid #3B4A63;border-radius:6px;padding:6px 10px}}
+.bar{{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}}tr.sel td{{background:#1A2333}}tr[data-path]{{cursor:default}}
+.drop-on{{outline:2px dashed #2DD4BF;outline-offset:-2px}}.up{{display:flex;gap:8px;align-items:center;margin-top:6px}}progress{{width:160px}}
+pre.txt{{white-space:pre-wrap;word-break:break-word;background:#0F172A;border:1px solid #263042;border-radius:8px;padding:12px;overflow:auto}}
+.md{{line-height:1.6}}.md pre,.md code{{background:#0F172A;border-radius:4px;padding:2px 4px}}.md img{{max-width:100%}}.md table{{width:auto}}.md blockquote{{border-left:3px solid #3B4A63;margin:0;padding-left:12px;color:#A3AEBF}}
+img.pv,video.pv{{max-width:100%;max-height:75vh}}audio.pv{{width:100%}}iframe.pv{{width:100%;height:78vh;border:0;background:#fff}}
+</style></head><body{body_attrs}><main>{body}</main></body></html>"#,
         lang = esc(&st.texts.code().to_lowercase()),
         title = esc(title),
         body = body
@@ -137,13 +193,13 @@ fn cookie_token(headers: &HeaderMap) -> Option<String> {
         .map(|(_, v)| v.to_string())
 }
 
-fn who(st: &AppState, headers: &HeaderMap) -> Option<(Who, String)> {
+pub(super) fn who(st: &AppState, headers: &HeaderMap) -> Option<(Who, String)> {
     let token = cookie_token(headers)?;
     st.sessions.get(&token).map(|w| (w, token))
 }
 
 /// Jeton CSRF d'une session : dérivé du jeton de session, invisible pour un autre site.
-fn csrf(session: &str) -> String {
+pub(super) fn csrf(session: &str) -> String {
     hex::encode(&Sha256::digest(format!("csrf:{session}").as_bytes())[..16])
 }
 
@@ -152,11 +208,11 @@ fn set_cookie(st: &AppState, token: &str) -> HeaderValue {
     HeaderValue::from_str(&format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict{secure}")).unwrap_or(HeaderValue::from_static(""))
 }
 
-fn forbidden(st: &AppState) -> Response {
+pub(super) fn forbidden(st: &AppState) -> Response {
     (StatusCode::FORBIDDEN, page(st, &st.t("web.forbidden"), &format!("<h1>{}</h1><p><a href=\"/\">{}</a></p>", esc(&st.t("web.forbidden")), esc(&st.t("web.back"))))).into_response()
 }
 
-fn not_found(st: &AppState) -> Response {
+pub(super) fn not_found(st: &AppState) -> Response {
     (StatusCode::NOT_FOUND, page(st, &st.t("web.not_found"), &format!("<h1>{}</h1><p><a href=\"/\">{}</a></p>", esc(&st.t("web.not_found")), esc(&st.t("web.back"))))).into_response()
 }
 
@@ -260,6 +316,7 @@ async fn logout(State(st): St, headers: HeaderMap, Form(f): Form<CsrfForm>) -> R
     if let Some((_, session)) = who(&st, &headers) {
         if f.csrf == csrf(&session) {
             st.sessions.remove(&session);
+            st.journal.forget(&session);
         }
     }
     let mut res = Redirect::to("/").into_response();
@@ -270,7 +327,7 @@ async fn logout(State(st): St, headers: HeaderMap, Form(f): Form<CsrfForm>) -> R
 // ─── Fichiers ─────────────────────────────────────────────────────────────────
 
 /// Identité, droit effectif et chemin réel d'une requête sur un partage.
-fn access(st: &AppState, headers: &HeaderMap, share: &str, rel: &str, must_exist: bool) -> Result<(Who, String, Right, PathBuf), Response> {
+pub(super) fn access(st: &AppState, headers: &HeaderMap, share: &str, rel: &str, must_exist: bool) -> Result<(Who, String, Right, PathBuf), Response> {
     let Some((w, session)) = who(st, headers) else { return Err(Redirect::to("/").into_response()) };
     let cfg = st.config();
     let Some(s) = cfg.share(share) else { return Err(not_found(st)) };
@@ -327,6 +384,13 @@ async fn browse_collection(st: &AppState, headers: &HeaderMap, share: &crate::co
     page(st, &share.name, &body).into_response()
 }
 
+/// Adresse d'un élément pour une famille de routes (`files`, `view`, `raw`, `zip`…), sans barre finale.
+pub(super) fn route(prefix: &str, share: &str, rel: &str) -> String {
+    let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
+    let p = enc_path(&parts);
+    if p.is_empty() { format!("/{prefix}/{}", enc(share)) } else { format!("/{prefix}/{}/{p}", enc(share)) }
+}
+
 async fn browse(State(st): St, headers: HeaderMap, UrlPath((share, rel)): UrlPath<(String, String)>) -> Response {
     if let Some(s) = st.config().share(&share).filter(|s| s.is_collection()).cloned() {
         return browse_collection(&st, &headers, &s, &rel).await;
@@ -343,30 +407,47 @@ async fn browse(State(st): St, headers: HeaderMap, UrlPath((share, rel)): UrlPat
             .flatten()
             .filter_map(|e| {
                 let meta = e.metadata().ok()?;
-                Some((meta.is_dir(), e.file_name().to_string_lossy().into_owned(), meta.len()))
+                let name = e.file_name().to_string_lossy().into_owned();
+                // Fichiers en cours d'envoi : invisibles tant qu'ils ne sont pas complets.
+                (!name.ends_with(UPLOAD_TMP_SUFFIX)).then_some((meta.is_dir(), name, meta.len()))
             })
             .collect(),
         Err(_) => return forbidden(&st),
     };
     entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
     let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
-    let here = enc_path(&parts);
-    let base = if here.is_empty() { format!("/files/{}/", enc(&share)) } else { format!("/files/{}/{here}/", enc(&share)) };
-    let op_base = if here.is_empty() { format!("/op/{}", enc(&share)) } else { format!("/op/{}/{here}", enc(&share)) };
-    let up_base = if here.is_empty() { format!("/upload/{}", enc(&share)) } else { format!("/upload/{}/{here}", enc(&share)) };
+    let here = parts.join("/");
+    let can_write = right.can_write();
     let token = csrf(&session);
 
-    // Fil d'Ariane.
-    let mut crumbs = format!("<a href=\"/\">{}</a> / <a href=\"/files/{}/\">{}</a>", esc(&st.t("web.shares")), enc(&share), esc(&share));
+    // Fil d'Ariane : chaque niveau est aussi une cible de dépôt pour déplacer vers le haut.
+    let drop = |p: &str| if can_write { format!(" data-droppath=\"{}\"", esc(p)) } else { String::new() };
+    let mut crumbs = format!(
+        "<a href=\"/\">{}</a> / <a href=\"{}/\"{}>{}</a>",
+        esc(&st.t("web.shares")),
+        route("files", &share, ""),
+        drop(""),
+        esc(&share)
+    );
     for i in 0..parts.len() {
-        crumbs.push_str(&format!(" / <a href=\"/files/{}/{}/\">{}</a>", enc(&share), enc_path(&parts[..=i]), esc(parts[i])));
+        let sub = parts[..=i].join("/");
+        crumbs.push_str(&format!(" / <a href=\"{}/\"{}>{}</a>", route("files", &share, &sub), drop(&sub), esc(parts[i])));
     }
+    let up = if parts.is_empty() { "/".to_string() } else { format!("{}/", route("files", &share, &files::parent_rel(&here))) };
+
     let mut rows = String::new();
     for (is_dir, name, size) in &entries {
-        let href = format!("{base}{}{}", enc(name), if *is_dir { "/" } else { "" });
+        let child = files::join_rel(&here, name);
+        let kind = if *is_dir { None } else { super::preview::kind_of(name) };
+        let (open, dl) = if *is_dir {
+            (format!("{}/", route("files", &share, &child)), route("zip", &share, &child))
+        } else {
+            let file = route("files", &share, &child);
+            (if kind.is_some() { route("view", &share, &child) } else { file.clone() }, file)
+        };
         let size_text = if *is_dir { String::new() } else { human(*size) };
-        let actions = if right.can_write() {
-            let target = if here.is_empty() { format!("/op/{}/{}", enc(&share), enc(name)) } else { format!("/op/{}/{here}/{}", enc(&share), enc(name)) };
+        let target = route("op", &share, &child);
+        let actions = if can_write {
             format!(
                 "<form class=\"inline\" method=\"post\" action=\"{target}\"><input type=\"hidden\" name=\"csrf\" value=\"{token}\"><input type=\"hidden\" name=\"op\" value=\"rename\"><input name=\"name\" value=\"{n}\" size=\"14\"><button class=\"alt\">{ren}</button></form> \
                  <form class=\"inline\" method=\"post\" action=\"{target}\"><input type=\"hidden\" name=\"csrf\" value=\"{token}\"><input type=\"hidden\" name=\"op\" value=\"delete\"><input type=\"hidden\" name=\"name\" value=\"\"><button class=\"alt\">{del}</button></form>",
@@ -377,31 +458,83 @@ async fn browse(State(st): St, headers: HeaderMap, UrlPath((share, rel)): UrlPat
         } else {
             String::new()
         };
+        let row_attrs = format!(
+            " data-path=\"{}\" data-dl=\"{}\" data-open=\"{}\" data-view=\"{}\"{}{}",
+            esc(&child),
+            esc(&dl),
+            esc(&open),
+            if kind.is_some() { 1 } else { 0 },
+            if can_write { " draggable=\"true\"" } else { "" },
+            if can_write && *is_dir { format!(" data-droppath=\"{}\"", esc(&child)) } else { String::new() }
+        );
         rows.push_str(&format!(
-            "<tr><td>{}<a href=\"{href}\">{}</a></td><td class=\"muted\">{size_text}</td><td>{actions}</td></tr>",
+            "<tr{row_attrs}><td>{}<a href=\"{}\">{}</a></td><td class=\"muted\">{size_text}</td><td><a href=\"{}\" title=\"{dl_title}\">&#11015;</a> {actions}</td></tr>",
             if *is_dir { "&#128193; " } else { "" },
-            esc(name)
+            esc(&open),
+            esc(name),
+            esc(&dl),
+            dl_title = esc(&st.t("web.download"))
         ));
     }
     if rows.is_empty() {
         rows = format!("<tr><td class=\"muted\">{}</td></tr>", esc(&st.t("web.empty")));
     }
-    let write_forms = if right.can_write() {
-        format!(
-            "<div class=\"card\"><form method=\"post\" action=\"{up_base}?csrf={token}\" enctype=\"multipart/form-data\"><input type=\"file\" name=\"file\" multiple required> <button>{up}</button></form>\
+
+    // Barre d'outils : navigation, actions sur la sélection, annulation.
+    let mut bar = format!(
+        "<div class=\"bar\"><button type=\"button\" id=\"nav-back\" class=\"alt\" title=\"{b}\">&larr;</button><button type=\"button\" id=\"nav-fwd\" class=\"alt\" title=\"{f}\">&rarr;</button>\
+         <a class=\"btn\" href=\"{up}\" title=\"{u}\">&uarr;</a>\
+         <button type=\"button\" id=\"act-dl\" disabled>{dl}</button><button type=\"button\" id=\"act-view\" class=\"alt\" disabled>{pv}</button>",
+        b = esc(&st.t("web.nav_back")),
+        f = esc(&st.t("web.nav_forward")),
+        u = esc(&st.t("web.nav_up")),
+        dl = esc(&st.t("web.download")),
+        pv = esc(&st.t("web.preview"))
+    );
+    let mut attrs = format!(
+        " data-share=\"{}\" data-dir=\"{}\" data-csrf=\"{token}\" data-write=\"{}\" data-t-network=\"{}\"",
+        esc(&share),
+        esc(&here),
+        if can_write { 1 } else { 0 },
+        esc(&st.t("web.err_network"))
+    );
+    let mut write_forms = String::new();
+    if can_write {
+        bar.push_str(&format!(
+            "<button type=\"button\" id=\"act-undo\" class=\"alt\" title=\"Ctrl+Z\">{}</button><a class=\"btn\" href=\"{}\">{}</a>",
+            esc(&st.t("web.undo")),
+            route("trash", &share, ""),
+            esc(&st.t("web.trash"))
+        ));
+        let web = st.config().web;
+        attrs.push_str(&format!(
+            " data-t-uploading=\"{}\" data-t-done=\"{}\" data-max-bytes=\"{}\" data-t-too-big=\"{}\"",
+            esc(&st.t("web.uploading")),
+            esc(&st.t("web.uploaded")),
+            web.max_upload_bytes().unwrap_or(0),
+            esc(&st.tf("web.err_too_big", &[("mb", &web.max_upload_mb.to_string())]))
+        ));
+        let up_base = route("upload", &share, &here);
+        write_forms = format!(
+            "<div class=\"card\" id=\"dropzone\"><div class=\"muted\">{hint}</div><div id=\"uploads\"></div>\
+             <form method=\"post\" action=\"{up_base}?csrf={token}\" enctype=\"multipart/form-data\" style=\"margin-top:8px\"><input type=\"file\" name=\"file\" multiple required> <button>{up}</button></form>\
              <form method=\"post\" action=\"{op_base}\" style=\"margin-top:8px\"><input type=\"hidden\" name=\"csrf\" value=\"{token}\"><input type=\"hidden\" name=\"op\" value=\"mkdir\"><input name=\"name\" required placeholder=\"{ph}\"> <button class=\"alt\">{mk}</button></form></div>",
+            hint = esc(&st.t("web.drop_hint")),
+            op_base = route("op", &share, &here),
             up = esc(&st.t("web.upload")),
             ph = esc(&st.t("web.folder_name")),
             mk = esc(&st.t("web.mkdir"))
-        )
-    } else {
-        String::new()
-    };
-    let body = format!("<div class=\"muted\">{crumbs}</div><h1>{}</h1>{write_forms}<div class=\"card\"><table>{rows}</table></div>", esc(parts.last().copied().unwrap_or(&share)));
-    page(&st, &share, &body).into_response()
+        );
+    }
+    bar.push_str("<span id=\"status\" class=\"muted\"></span></div>");
+    let body = format!(
+        "<div class=\"muted\">{crumbs}</div><h1>{}</h1>{bar}{write_forms}<div class=\"card\"><table>{rows}</table></div>",
+        esc(parts.last().copied().unwrap_or(&share))
+    );
+    page_with(&st, &share, &body, &attrs, true).into_response()
 }
 
-fn human(bytes: u64) -> String {
+pub(super) fn human(bytes: u64) -> String {
     const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = bytes as f64;
     let mut i = 0;
@@ -412,13 +545,18 @@ fn human(bytes: u64) -> String {
     if i == 0 { format!("{bytes} B") } else { format!("{v:.1} {}", U[i]) }
 }
 
+/// En-tête `Content-Disposition: attachment` (nom ASCII de repli + nom UTF-8 encodé).
+pub(super) fn attachment_header(name: &str) -> String {
+    let ascii: String = name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).collect();
+    format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{}", enc(name))
+}
+
 /// Téléchargement en flux (fichiers de toute taille, mémoire constante).
-async fn download(st: &AppState, path: &std::path::Path) -> Response {
+pub(super) async fn download(st: &AppState, path: &std::path::Path) -> Response {
     let Ok(file) = tokio::fs::File::open(path).await else { return forbidden(st) };
     let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let ascii: String = name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).collect();
-    let disposition = format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{}", enc(&name));
+    let disposition = attachment_header(&name);
     let body = Body::from_stream(tokio_util::io::ReaderStream::new(file));
     let mut res = Response::new(body);
     let h = res.headers_mut();
@@ -435,10 +573,60 @@ struct CsrfQuery {
     csrf: Option<String>,
 }
 
+/// Suffixe des fichiers en cours d'envoi (renommés une fois complets).
+pub(super) const UPLOAD_TMP_SUFFIX: &str = ".rspart";
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum UploadError {
+    /// Nom ou emplacement refusé.
+    Forbidden,
+    /// Au-delà de la taille maximale réglée.
+    TooBig,
+    Io,
+}
+
+/// Enregistre un champ de fichier d'un formulaire multipart dans `dir` (dossier déjà vérifié).
+/// Le fichier est écrit sous un nom provisoire puis renommé : un envoi interrompu ou trop
+/// gros ne laisse jamais de fichier à moitié écrit. Un fichier du même nom n'est jamais
+/// écrasé : le nouveau reçoit un nom libre (`a (2).txt`). Renvoie le nom enregistré.
+pub(super) async fn store_field(dir: &std::path::Path, field: &mut axum::extract::multipart::Field<'_>, max: Option<u64>) -> Result<String, UploadError> {
+    use tokio::io::AsyncWriteExt;
+    let name = field.file_name().unwrap_or("").to_string();
+    // Seul le nom de fichier compte : aucun dossier imposé par le navigateur.
+    let name = name.rsplit(['/', '\\']).next().unwrap_or("").to_string();
+    if !crate::paths::clean_parts(&name).is_ok_and(|p| p.len() == 1) || name.ends_with(UPLOAD_TMP_SUFFIX) {
+        return Err(UploadError::Forbidden);
+    }
+    let mut rnd = [0u8; 6];
+    getrandom::getrandom(&mut rnd).map_err(|_| UploadError::Io)?;
+    let tmp = dir.join(format!(".{}{UPLOAD_TMP_SUFFIX}", hex::encode(rnd)));
+    let result = async {
+        let mut file = tokio::fs::File::create(&tmp).await.map_err(|_| UploadError::Io)?;
+        let mut total = 0u64;
+        while let Ok(Some(chunk)) = field.chunk().await {
+            total += chunk.len() as u64;
+            if max.is_some_and(|m| total > m) {
+                return Err(UploadError::TooBig);
+            }
+            file.write_all(&chunk).await.map_err(|_| UploadError::Io)?;
+        }
+        file.flush().await.map_err(|_| UploadError::Io)?;
+        let final_name = files::unique_name(dir, &name);
+        tokio::fs::rename(&tmp, dir.join(&final_name)).await.map_err(|_| UploadError::Io)?;
+        Ok(final_name)
+    }
+    .await;
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&tmp).await;
+    }
+    result
+}
+
 async fn upload_root(st: St, headers: HeaderMap, UrlPath(share): UrlPath<String>, q: Query<CsrfQuery>, m: Multipart) -> Response {
     upload(st, headers, UrlPath((share, String::new())), q, m).await
 }
 
+/// Envoi par le formulaire classique (sans JavaScript) : redirige vers le dossier.
 async fn upload(State(st): St, headers: HeaderMap, UrlPath((share, rel)): UrlPath<(String, String)>, Query(q): Query<CsrfQuery>, mut m: Multipart) -> Response {
     let (w, session, right, dir) = match access(&st, &headers, &share, &rel, true) {
         Ok(a) => a,
@@ -447,30 +635,22 @@ async fn upload(State(st): St, headers: HeaderMap, UrlPath((share, rel)): UrlPat
     if !right.can_write() || q.csrf.as_deref() != Some(csrf(&session).as_str()) || !dir.is_dir() {
         return forbidden(&st);
     }
+    let max = st.config().web.max_upload_bytes();
     while let Ok(Some(mut field)) = m.next_field().await {
-        let Some(name) = field.file_name().map(str::to_owned) else { continue };
-        // Seul le nom de fichier compte : aucun dossier imposé par le navigateur.
-        let name = name.rsplit(['/', '\\']).next().unwrap_or("").to_string();
-        let target = match resolve(&dir, &name, false) {
-            Ok(p) if !name.is_empty() => p,
-            _ => return forbidden(&st),
-        };
-        let Ok(mut file) = tokio::fs::File::create(&target).await else { return forbidden(&st) };
-        use tokio::io::AsyncWriteExt;
-        while let Ok(Some(chunk)) = field.chunk().await {
-            if file.write_all(&chunk).await.is_err() {
-                return forbidden(&st);
-            }
+        if field.file_name().is_none() {
+            continue;
         }
-        log::info!("Envoi par {} : {}/{}", w.display(), share, name);
+        match store_field(&dir, &mut field, max).await {
+            Ok(name) => log::info!("Envoi par {} : {}/{}", w.display(), share, name),
+            Err(UploadError::TooBig) => return (StatusCode::PAYLOAD_TOO_LARGE, page(&st, &st.t("web.forbidden"), &format!("<p class=\"err\">{}</p><p><a href=\"{}\">{}</a></p>", esc(&st.tf("web.err_too_big", &[("mb", &st.config().web.max_upload_mb.to_string())])), back_url(&share, &rel), esc(&st.t("web.back"))))).into_response(),
+            Err(_) => return forbidden(&st),
+        }
     }
     Redirect::to(&back_url(&share, &rel)).into_response()
 }
 
-fn back_url(share: &str, rel: &str) -> String {
-    let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
-    let p = enc_path(&parts);
-    if p.is_empty() { format!("/files/{}/", enc(share)) } else { format!("/files/{}/{p}/", enc(share)) }
+pub(super) fn back_url(share: &str, rel: &str) -> String {
+    format!("{}/", route("files", share, rel))
 }
 
 #[derive(serde::Deserialize)]
@@ -485,6 +665,8 @@ async fn op_root(st: St, headers: HeaderMap, UrlPath(share): UrlPath<String>, f:
     op(st, headers, UrlPath((share, String::new())), f).await
 }
 
+/// Création de dossier, renommage, suppression (formulaires de la page). Renommer et
+/// supprimer sont inscrits dans le journal d'annulation ; supprimer = mise à la corbeille.
 async fn op(State(st): St, headers: HeaderMap, UrlPath((share, rel)): UrlPath<(String, String)>, Form(f): Form<OpForm>) -> Response {
     let (w, session, right, target) = match access(&st, &headers, &share, &rel, true) {
         Ok(a) => a,
@@ -493,26 +675,49 @@ async fn op(State(st): St, headers: HeaderMap, UrlPath((share, rel)): UrlPath<(S
     if !right.can_write() || f.csrf != csrf(&session) {
         return forbidden(&st);
     }
-    let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
-    let parent_rel = parts[..parts.len().saturating_sub(1)].join("/");
-    let name_ok = !f.name.trim().is_empty() && crate::paths::clean_parts(f.name.trim()).is_ok_and(|p| p.len() == 1);
-    let result = match f.op.as_str() {
+    let Some(root) = st.config().share(&share).map(|s| s.path.clone()) else { return not_found(&st) };
+    let rel_clean = crate::paths::clean_parts(&rel).unwrap_or_default().join("/");
+    let parent_rel = files::parent_rel(&rel_clean);
+    let new_name = f.name.trim();
+    let name_ok = !new_name.is_empty() && crate::paths::clean_parts(new_name).is_ok_and(|p| p.len() == 1);
+    let ok = match f.op.as_str() {
         // Création d'un sous-dossier dans le dossier courant (cible = dossier courant).
-        "mkdir" if name_ok && target.is_dir() => resolve(&target, f.name.trim(), false).map_err(|_| ()).and_then(|p| std::fs::create_dir(p).map_err(|_| ())),
+        "mkdir" if name_ok && target.is_dir() => resolve(&target, new_name, false).map_err(|_| ()).and_then(|p| std::fs::create_dir(p).map_err(|_| ())).is_ok(),
         // Renommer / supprimer : jamais la racine du partage.
-        "rename" if name_ok && !parts.is_empty() => {
-            let parent = target.parent().map(|p| p.to_path_buf());
-            parent.ok_or(()).and_then(|p| resolve(&p, f.name.trim(), false).map_err(|_| ())).and_then(|dest| std::fs::rename(&target, dest).map_err(|_| ()))
+        "rename" if name_ok && !rel_clean.is_empty() => {
+            let to = files::join_rel(&parent_rel, new_name);
+            let moved = files::move_exact(&root, &rel_clean, &to).is_ok();
+            if moved {
+                st.journal.push(&session, Undo::Move { share: share.clone(), from_rel: rel_clean.clone(), to_rel: to });
+            }
+            moved
         }
-        "delete" if !parts.is_empty() => if target.is_dir() { std::fs::remove_dir_all(&target) } else { std::fs::remove_file(&target) }.map_err(|_| ()),
-        _ => Err(()),
+        "delete" if !rel_clean.is_empty() => delete_to_trash(&st, &session, &w, &share, &root, &rel_clean).is_ok(),
+        _ => false,
     };
-    if result.is_err() {
+    if !ok {
         return forbidden(&st);
     }
-    log::info!("{} par {} : {}/{}", f.op, w.display(), share, rel);
+    log::info!("{} par {} : {}/{}", f.op, w.display(), share, rel_clean);
     let back = if f.op == "mkdir" { back_url(&share, &rel) } else { back_url(&share, &parent_rel) };
     Redirect::to(&back).into_response()
+}
+
+/// Met un élément du partage à la corbeille et l'inscrit dans le journal d'annulation.
+pub(super) fn delete_to_trash(st: &AppState, session: &str, who: &Who, share: &str, root: &std::path::Path, rel: &str) -> Result<(), files::FsError> {
+    let item = files::item_path(root, rel)?;
+    let meta = trash::Meta {
+        share: share.to_string(),
+        rel: rel.to_string(),
+        name: files::file_name_of(rel).unwrap_or_default(),
+        user: who.display().to_string(),
+        deleted_at: trash::now_secs(),
+        is_dir: item.is_dir(),
+    };
+    let id = st.trash.put(meta, &item)?;
+    st.journal.push(session, Undo::Delete { share: share.to_string(), trash_id: id });
+    st.purge_trash();
+    Ok(())
 }
 
 // ─── Administration web ───────────────────────────────────────────────────────

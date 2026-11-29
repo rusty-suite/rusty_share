@@ -27,6 +27,7 @@ sha2 = "0.10"
 hex = "0.4"
 base64 = "0.22"
 getrandom = "0.2"
+# Aperçu Markdown (rendu puis assainissement), archive zip en flux, JSON des routes web
 # Serveur web, HTTPS (rustls, certificat auto-signé), WebDAV, annonce mDNS
 tokio = { version = "1", features = ["rt-multi-thread", "fs", "io-util", "macros", "net"] }
 tokio-util = { version = "0.7", features = ["io"] }
@@ -39,6 +40,12 @@ dav-server = { version = "0.8", default-features = false, features = ["localfs"]
 mdns-sd = "0.13"
 netdev = "0.31"
 percent-encoding = "2"
+# Fichiers : archive zip en flux, aperçu Markdown (rendu puis assainissement), JSON des routes web
+zip = { version = "9", default-features = false }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+ammonia = "4"
+serde_json = "1"
+tokio-stream = "0.1"
 
 [dev-dependencies]
 ureq = "2"
