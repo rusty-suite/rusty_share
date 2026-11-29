@@ -4,9 +4,15 @@
 //! démarre et l'arrête. La configuration est partagée : un droit modifié dans
 //! l'application s'applique à la requête suivante, sans redémarrage.
 
+mod api;
+mod files;
+mod journal;
 pub mod mdns;
+mod preview;
 pub mod tls;
+mod trash;
 pub mod web;
+mod zipstream;
 
 use crate::config::Config;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};

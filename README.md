@@ -12,8 +12,17 @@ Part of the **Rusty Suite**.
 - **Shares**: any folder or drive, with an optional read-only lock per share.
 - **Access**: accounts (name + password) and access keys (secret links, no account
   needed), each with *no access*, *read* or *read and write* on each share.
-- **Web page**: sign in, browse, download, send files, create folders, rename, delete
-  (according to your rights). Administrators also get a web administration page.
+- **Web page**: sign in, browse, create folders, rename, delete (according to your
+  rights), and:
+  - drag files from your computer to send them (progress bar, size limit setting);
+  - **Download** button for the selected item (a folder becomes a streamed zip, with a
+    size and item limit);
+  - drag an item onto a folder (or onto the path) to move it;
+  - back / forward arrows, **Ctrl+Z** undoes the last move, rename or delete; deleted
+    items go to an internal trash (restorable, purged after N days);
+  - preview of images, PDF, audio, video, text and Markdown (rendered safely, with a
+    *Plain text* mode).
+  Administrators also get a web administration page.
 - **WebDAV**: mount `https://<server>/dav/<share>/` as a network drive (Windows,
   macOS, Linux, mobile apps). With a key, sign in as `key` with the key as password.
 - **HTTPS by default** with a self-signed certificate created on first start (its
@@ -31,8 +40,10 @@ Part of the **Rusty Suite**.
 - Requested paths are checked strictly: `..`, drive letters, alternate data streams and
   symbolic links leaving a share are refused.
 - Files are always served as downloads (never displayed by the browser on the server's
-  address), pages contain no JavaScript and use a strict Content Security Policy, forms
-  are protected against cross-site requests, session cookies are HttpOnly and SameSite.
+  address; the only exception is the preview route, limited to an allow-list of content
+  types and sandboxed), pages contain no inline script (a single script file served by
+  the program, strict Content Security Policy), every modification is protected against
+  cross-site requests, session cookies are HttpOnly and SameSite.
 - An address is blocked for 5 minutes after 8 failed sign-ins.
 - Rights are read again on every request: a change applies immediately.
 
@@ -73,7 +84,11 @@ monter un partage en lecteur réseau. Accès par compte ou par clé, droit par p
 - Nom sur le réseau `<nom>.local` (mDNS), désactivable.
 - Carte réseau dédiée au choix : le serveur n'écoute que sur elle.
 - Mots de passe en Argon2id, clés montrées une seule fois, chemins vérifiés, fichiers
-  servis en téléchargement, aucun JavaScript, blocage après essais ratés.
+  servis en téléchargement (aperçu limité à une liste de types, isolé), aucun script en
+  ligne, blocage après essais ratés.
+- Vue web : envoi par glisser-déposer, bouton Télécharger (dossier = zip), déplacement
+  par glisser-déposer, flèches précédent / suivant, Ctrl+Z, corbeille interne,
+  aperçu (images, PDF, audio, vidéo, texte, Markdown rendu ou texte brut).
 - 7 langues, interface Rusty Suite, mise à jour vérifiée, **portable**.
 
 ## Ne laisser aucune trace

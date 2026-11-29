@@ -135,6 +135,32 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.edit(|c| c.server = s);
     }
 
+    // ── Limites de la vue web (appliquées tout de suite, même serveur en marche) ──
+    ui.label(Text::Overline.rich(lang.t("server.web_title")).color(tk::TEXT_SECONDARY));
+    ui_kit::card(ui, |ui| {
+        let fields = [("server.web_upload_max", 0), ("server.web_zip_max", 1), ("server.web_zip_entries", 2), ("server.web_trash_days", 3)];
+        let mut web = cfg.web.clone();
+        for (i, (key, idx)) in fields.iter().enumerate() {
+            if i > 0 {
+                ui_kit::row_separator(ui);
+            }
+            TextField { label: Some(&lang.t(key)), mono: true, width: Some(160.0), ..Default::default() }.show(ui, &mut app.forms.web[*idx]);
+            // Saisie invalide ou vide : l'ancienne valeur est conservée.
+            if let Ok(v) = app.forms.web[*idx].trim().parse::<u32>() {
+                match idx {
+                    0 => web.max_upload_mb = v,
+                    1 => web.zip_max_mb = v,
+                    2 => web.zip_max_entries = v,
+                    _ => web.trash_days = v,
+                }
+            }
+        }
+        ui.label(Text::Caption.rich(lang.t("server.web_help")).color(tk::TEXT_MUTED));
+        if web != cfg.web {
+            app.edit(|c| c.web = web);
+        }
+    });
+
     // ── Certificat pour les autres appareils ───────────────────────────────────
     if cfg.server.https {
         ui.label(Text::Overline.rich(lang.t("server.certificate")).color(tk::TEXT_SECONDARY));
