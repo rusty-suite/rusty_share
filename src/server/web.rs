@@ -496,11 +496,12 @@ async fn browse(State(st): St, headers: HeaderMap, UrlPath((share, rel)): UrlPat
         pv = esc(&st.t("web.preview"))
     );
     let mut attrs = format!(
-        " data-share=\"{}\" data-dir=\"{}\" data-csrf=\"{token}\" data-write=\"{}\" data-t-network=\"{}\"",
+        " data-share=\"{}\" data-dir=\"{}\" data-csrf=\"{token}\" data-write=\"{}\" data-t-network=\"{}\" data-t-download-started=\"{}\"",
         esc(&share),
         esc(&here),
         if can_write { 1 } else { 0 },
-        esc(&st.t("web.err_network"))
+        esc(&st.t("web.err_network")),
+        esc(&st.t("web.download_started"))
     );
     let mut write_forms = String::new();
     if can_write {

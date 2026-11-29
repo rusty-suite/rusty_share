@@ -59,7 +59,13 @@
     if (e.target.closest('a,button,input,form')) return;
     select(r === selected ? null : r);
   }));
-  if (dl) dl.addEventListener('click', () => { if (selected) location.href = selected.dataset.dl; });
+  if (dl) dl.addEventListener('click', () => {
+    if (!selected) return;
+    // Le navigateur gère le téléchargement : on indique seulement qu'il est lancé (un dossier est préparé en zip).
+    say(d.tDownloadStarted);
+    location.href = selected.dataset.dl;
+    setTimeout(() => say(''), 4000);
+  });
   if (view) view.addEventListener('click', () => { if (selected && selected.dataset.view === '1') location.href = selected.dataset.open; });
 
   // ── Glisser-déposer ──

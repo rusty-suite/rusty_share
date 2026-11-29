@@ -24,9 +24,14 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 - Page Serveur et README : comment retirer le certificat installé sur d'autres appareils.
 
 ### Modifié
+- Vérification des mises à jour sans l'API GitHub, une fois par 24 h au plus, avec message si la limite est atteinte ; bouton « Vérifier maintenant » dans les Paramètres (rusty_kit v0.5.0).
+- Démarrage et arrêt du serveur en tâche de fond : bouton « Démarrage... » / « Arrêt... » avec indicateur, la fenêtre reste réactive.
 - Le rôle administrateur est relu dans la configuration à chaque requête : une rétrogradation ou une suppression de compte s'applique aussitôt aux sessions déjà ouvertes.
 - Politique de sécurité : `script-src 'self'` (un seul fichier de script servi par le programme, aucun script en ligne) ; l'envoi par formulaire sans JavaScript reste possible.
 - La suppression depuis le web met l'élément à la corbeille au lieu de le détruire ; un renommage ne remplace plus un fichier existant.
+
+### Corrigé
+- Le statut final (point vert / rouge) du démarrage et de l'arrêt du serveur reste visible 1 s ; le téléchargement affiche un état « lancé ».
 
 ## [0.2.0] - 2026-11-29
 

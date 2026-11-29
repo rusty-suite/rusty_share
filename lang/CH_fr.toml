@@ -114,6 +114,8 @@ web_trash_days = "Jours de conservation dans la corbeille (0 = jamais purgée)"
 web_help = "Les éléments supprimés depuis la vue web vont dans une corbeille à côté des données du programme, pour pouvoir être restaurés. S'applique immédiatement."
 stopped_web = "Serveur arrêté depuis l'administration web"
 restarted_web = "Serveur redémarré depuis l'administration web"
+starting = "Démarrage..."
+stopping = "Arrêt..."
 
 [web]
 login = "Se connecter"
@@ -203,6 +205,7 @@ server_stop_confirm = "Arrêter le serveur maintenant ? Plus personne n'y accèd
 server_restarting = "Le serveur redémarre. Cette page se recharge dans quelques secondes."
 server_stopping = "Le serveur s'arrête. Relancez-le depuis l'ordinateur."
 cancel = "Annuler"
+download_started = "Téléchargement lancé (un dossier est préparé en zip)."
 
 [firewall]
 title = "Pare-feu Windows"
