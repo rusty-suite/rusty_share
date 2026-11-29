@@ -12,8 +12,20 @@ Part of the **Rusty Suite**.
 - **Shares**: any folder or drive, with an optional read-only lock per share.
 - **Access**: accounts (name + password) and access keys (secret links, no account
   needed), each with *no access*, *read* or *read and write* on each share.
-- **Web page**: sign in, browse, download, send files, create folders, rename, delete
-  (according to your rights). Administrators also get a web administration page.
+- **Web page**: sign in, browse, create folders, rename, delete (according to your
+  rights), and:
+  - drag files from your computer to send them (progress bar, size limit setting);
+  - **Download** button for the selected item (a folder becomes a streamed zip, with a
+    size and item limit);
+  - drag an item onto a folder (or onto the path) to move it;
+  - back / forward arrows, **Ctrl+Z** undoes the last move, rename or delete; deleted
+    items go to an internal trash (restorable, purged after N days);
+  - preview of images, PDF, audio, video, text and Markdown (rendered safely, with a
+    *Plain text* mode).
+  Administrators also get a web administration page: add or remove accounts, change a
+  role or a password, set the rights of each account and key on each share, create extra
+  shares from folders already shared in the program (never from a typed path), and
+  restart or stop the server (with a confirmation step). Every action is logged.
 - **WebDAV**: mount `https://<server>/dav/<share>/` as a network drive (Windows,
   macOS, Linux, mobile apps). With a key, sign in as `key` with the key as password.
 - **HTTPS by default** with a self-signed certificate created on first start (its
@@ -31,8 +43,10 @@ Part of the **Rusty Suite**.
 - Requested paths are checked strictly: `..`, drive letters, alternate data streams and
   symbolic links leaving a share are refused.
 - Files are always served as downloads (never displayed by the browser on the server's
-  address), pages contain no JavaScript and use a strict Content Security Policy, forms
-  are protected against cross-site requests, session cookies are HttpOnly and SameSite.
+  address; the only exception is the preview route, limited to an allow-list of content
+  types and sandboxed), pages contain no inline script (a single script file served by
+  the program, strict Content Security Policy), every modification is protected against
+  cross-site requests, session cookies are HttpOnly and SameSite.
 - An address is blocked for 5 minutes after 8 failed sign-ins.
 - Rights are read again on every request: a change applies immediately.
 
@@ -41,6 +55,35 @@ Part of the **Rusty Suite**.
 Windows mounts WebDAV over HTTPS only if it trusts the certificate. In **Server**, save
 the certificate and install it on the client computer as a *trusted root certification
 authority*, then map `https://<name>.local:8443/dav/<share>/` as a network drive.
+
+## Removing every trace
+
+- **Windows firewall**: the first time the server starts, Windows asks to allow the
+  program; accepting creates a rule that stays after the program is deleted. Open the
+  settings (gear), section *Windows firewall*, and use **Remove the firewall rule**
+  (administrator confirmation required). Only the rules of this exact program are
+  touched, never those of other programs.
+- **Certificate on other devices**: nothing is installed by this program, but if you
+  installed the certificate on a client, remove it there: Windows `certmgr.msc` >
+  *Trusted Root Certification Authorities* > *Certificates* (match the fingerprint shown
+  in **Server**); macOS *Keychain Access*; Linux delete the `.crt` file from
+  `/usr/local/share/ca-certificates/` and run `update-ca-certificates --fresh`.
+- Data (accounts, keys, certificate) lives in the `rusty_share-data` folder: delete it to
+  forget everything.
+
+## Access from outside (off by default)
+
+In **Server**, *Allow access from the Internet* shows a risk warning, then asks the router
+(UPnP) to forward the server port and removes it when the server stops. If the router
+refuses or has no UPnP, the exact rule to add by hand is shown (protocol, port, local IP).
+The public address comes from the router; only if you allow it, one request to
+`https://api.ipify.org` is made once per activation. HTTPS is required.
+
+Safer: **reverse proxy** with a domain name and a recognised certificate (Caddy example):
+point a domain to your public address, forward ports 80 and 443 of the router to the
+proxy computer, and use `share.example.org { reverse_proxy https://127.0.0.1:8443 { transport http { tls_insecure_skip_verify } } }`
+(the proxy talks to Rusty Share on the local machine). Then keep the Rusty Share port closed
+on the router.
 
 ## Licence
 
@@ -58,5 +101,39 @@ monter un partage en lecteur réseau. Accès par compte ou par clé, droit par p
 - Nom sur le réseau `<nom>.local` (mDNS), désactivable.
 - Carte réseau dédiée au choix : le serveur n'écoute que sur elle.
 - Mots de passe en Argon2id, clés montrées une seule fois, chemins vérifiés, fichiers
-  servis en téléchargement, aucun JavaScript, blocage après essais ratés.
+  servis en téléchargement (aperçu limité à une liste de types, isolé), aucun script en
+  ligne, blocage après essais ratés.
+- Vue web : envoi par glisser-déposer, bouton Télécharger (dossier = zip), déplacement
+  par glisser-déposer, flèches précédent / suivant, Ctrl+Z, corbeille interne,
+  aperçu (images, PDF, audio, vidéo, texte, Markdown rendu ou texte brut).
 - 7 langues, interface Rusty Suite, mise à jour vérifiée, **portable**.
+
+## Ne laisser aucune trace
+
+- **Pare-feu Windows** : au premier démarrage du serveur, Windows demande d'autoriser le
+  programme ; accepter crée une règle qui reste après la suppression du programme. Ouvrez
+  les paramètres (rouage), section *Pare-feu Windows*, et cliquez sur **Retirer la règle
+  du pare-feu** (confirmation administrateur requise). Seules les règles de ce programme
+  exact sont touchées, jamais celles d'autres programmes.
+- **Certificat sur les autres appareils** : ce programme n'installe rien, mais si vous
+  avez installé le certificat sur un poste, retirez-le là-bas : Windows `certmgr.msc` >
+  *Autorités de certification racines de confiance* > *Certificats* (comparez l'empreinte
+  affichée dans **Serveur**) ; macOS *Trousseau d'accès* ; Linux supprimez le fichier
+  `.crt` de `/usr/local/share/ca-certificates/` puis `update-ca-certificates --fresh`.
+- Les données (comptes, clés, certificat) sont dans le dossier `rusty_share-data` :
+  supprimez-le pour tout oublier.
+
+## Accès depuis l'extérieur (désactivé par défaut)
+
+Dans **Serveur**, *Autoriser l'accès depuis Internet* affiche un avertissement de risque,
+puis demande au routeur (UPnP) de rediriger le port et le retire à l'arrêt du serveur. Si le
+routeur refuse ou n'a pas d'UPnP, la règle à ajouter à la main est indiquée (protocole,
+port, IP locale). L'adresse publique vient du routeur ; seulement si vous l'autorisez, une
+requête à `https://api.ipify.org` est faite une fois par activation. HTTPS est exigé.
+
+Plus sûr : un **reverse proxy** avec un nom de domaine et un certificat reconnu (exemple
+Caddy) : faites pointer un domaine vers votre adresse publique, redirigez les ports 80 et 443
+du routeur vers l'ordinateur du proxy, et utilisez
+`partage.exemple.org { reverse_proxy https://127.0.0.1:8443 { transport http { tls_insecure_skip_verify } } }`
+(le proxy parle à Rusty Share sur la machine locale). Laissez alors le port de Rusty Share
+fermé sur le routeur.

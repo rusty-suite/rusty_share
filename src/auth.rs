@@ -73,9 +73,6 @@ impl Who {
             Who::Key { label } => label,
         }
     }
-    pub fn is_admin(&self) -> bool {
-        matches!(self, Who::User { admin: true, .. })
-    }
 }
 
 /// Droits d'une identité (relus dans la configuration à chaque requête : un droit
@@ -84,6 +81,15 @@ pub fn rights_of<'a>(cfg: &'a Config, who: &Who) -> Option<&'a BTreeMap<String, 
     match who {
         Who::User { name, .. } => cfg.accounts.iter().find(|a| &a.user == name).map(|a| &a.rights),
         Who::Key { label } => cfg.keys.iter().find(|k| &k.label == label).map(|k| &k.rights),
+    }
+}
+
+/// Rôle administrateur RELU dans la configuration : une rétrogradation ou une suppression
+/// de compte s'applique tout de suite, sans attendre la fin de la session ouverte.
+pub fn is_admin_now(cfg: &Config, who: &Who) -> bool {
+    match who {
+        Who::User { name, .. } => cfg.accounts.iter().any(|a| &a.user == name && a.admin),
+        Who::Key { .. } => false,
     }
 }
 
@@ -203,6 +209,22 @@ mod tests {
         assert_eq!(login_password(&cfg, "anna", "motdepasse12"), Some(Who::User { name: "anna".into(), admin: true }));
         assert_eq!(login_password(&cfg, "anna", "autre"), None);
         assert_eq!(login_password(&cfg, "bob", "motdepasse12"), None);
+    }
+
+    #[test]
+    fn admin_role_is_read_from_the_configuration() {
+        let mut cfg = Config {
+            accounts: vec![Account { user: "anna".into(), password_hash: "x".into(), admin: true, rights: Default::default() }],
+            ..Default::default()
+        };
+        // La session a été ouverte quand anna était administratrice.
+        let session = Who::User { name: "anna".into(), admin: true };
+        assert!(is_admin_now(&cfg, &session));
+        cfg.accounts[0].admin = false;
+        assert!(!is_admin_now(&cfg, &session), "rétrogradée : plus administratrice");
+        cfg.accounts.clear();
+        assert!(!is_admin_now(&cfg, &session), "compte supprimé");
+        assert!(!is_admin_now(&cfg, &Who::Key { label: "anna".into() }), "une clé n'est jamais administrateur");
     }
 
     #[test]

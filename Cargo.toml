@@ -1,6 +1,6 @@
 [package]
 name = "rusty_share"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Rusty Share : serveur portable de partage de dossiers et de lecteurs sur le réseau local (web et WebDAV)"
@@ -15,8 +15,8 @@ path = "src/main.rs"
 eframe = { version = "0.31", features = ["default"] }
 egui = "0.31"
 # Charte Rusty Suite : thème, composants, logo, langues, mise à jour (version épinglée)
-rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.4.0" }
-rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.4.0" }
+rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.5.0" }
+rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.5.0" }
 rfd = "0.15"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -27,6 +27,7 @@ sha2 = "0.10"
 hex = "0.4"
 base64 = "0.22"
 getrandom = "0.2"
+# Aperçu Markdown (rendu puis assainissement), archive zip en flux, JSON des routes web
 # Serveur web, HTTPS (rustls, certificat auto-signé), WebDAV, annonce mDNS
 tokio = { version = "1", features = ["rt-multi-thread", "fs", "io-util", "macros", "net"] }
 tokio-util = { version = "0.7", features = ["io"] }
@@ -39,9 +40,17 @@ dav-server = { version = "0.8", default-features = false, features = ["localfs"]
 mdns-sd = "0.13"
 netdev = "0.31"
 percent-encoding = "2"
+# Fichiers : archive zip en flux, aperçu Markdown (rendu puis assainissement), JSON des routes web
+zip = { version = "9", default-features = false }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+ammonia = "4"
+serde_json = "1"
+tokio-stream = "0.1"
+# Accès depuis l'extérieur : redirection de port UPnP, adresse publique (même client HTTP que le kit)
+igd-next = "0.18"
+ureq = "2"
 
 [dev-dependencies]
-ureq = "2"
 
 [build-dependencies]
 winresource = "0.1"

@@ -47,15 +47,19 @@ pub struct Share {
     /// un dossier virtuel, en lecture seule, sur la page web.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<PathBuf>,
+    /// Créé depuis la page d'administration web (à partir d'un dossier déjà partagé) :
+    /// seul ce type de partage peut aussi être retiré depuis le web.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub via_web: bool,
 }
 
 impl Share {
     pub fn folder(name: String, path: PathBuf) -> Self {
-        Self { name, path, read_only: false, files: vec![] }
+        Self { name, path, read_only: false, files: vec![], via_web: false }
     }
 
     pub fn collection(name: String, files: Vec<PathBuf>) -> Self {
-        Self { name, path: PathBuf::new(), read_only: true, files }
+        Self { name, path: PathBuf::new(), read_only: true, files, via_web: false }
     }
 
     pub fn is_collection(&self) -> bool {
@@ -131,6 +135,53 @@ pub fn dns_label(s: &str) -> String {
     out.trim_matches('-').chars().take(63).collect::<String>().trim_end_matches('-').to_string()
 }
 
+/// Accès depuis l'extérieur (Internet). Désactivé par défaut : il n'est activé qu'après un
+/// avertissement de risque, et le réglage n'est enregistré qu'une fois celui-ci accepté.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RemoteSettings {
+    pub enabled: bool,
+    /// Autoriser UNE requête à un service neutre pour connaître l'adresse publique quand le
+    /// routeur ne la donne pas (désactivé par défaut : l'adresse de l'utilisateur sort alors du réseau local).
+    pub public_ip_lookup: bool,
+}
+
+/// Limites de la vue web (envoi, archive zip, corbeille). Relues à chaque requête :
+/// un changement dans l'application s'applique sans redémarrer le serveur.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WebSettings {
+    /// Taille maximale d'un fichier envoyé depuis le navigateur, en Mo (0 = sans limite).
+    pub max_upload_mb: u32,
+    /// Taille maximale d'une archive zip de dossier, en Mo (0 = sans limite).
+    pub zip_max_mb: u32,
+    /// Nombre maximal d'éléments dans une archive zip (0 = sans limite).
+    pub zip_max_entries: u32,
+    /// Jours de conservation des éléments supprimés (0 = jamais purgés).
+    pub trash_days: u32,
+}
+
+impl Default for WebSettings {
+    fn default() -> Self {
+        Self { max_upload_mb: 2048, zip_max_mb: 4096, zip_max_entries: 10_000, trash_days: 30 }
+    }
+}
+
+const MB: u64 = 1024 * 1024;
+
+impl WebSettings {
+    /// Limite d'envoi en octets (`None` = sans limite).
+    pub fn max_upload_bytes(&self) -> Option<u64> {
+        (self.max_upload_mb > 0).then(|| u64::from(self.max_upload_mb) * MB)
+    }
+    pub fn zip_max_bytes(&self) -> Option<u64> {
+        (self.zip_max_mb > 0).then(|| u64::from(self.zip_max_mb) * MB)
+    }
+    pub fn zip_max_entries(&self) -> Option<usize> {
+        (self.zip_max_entries > 0).then_some(self.zip_max_entries as usize)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
@@ -141,6 +192,10 @@ pub struct Config {
     pub keys: Vec<AccessKey>,
     #[serde(default)]
     pub server: ServerSettings,
+    #[serde(default)]
+    pub web: WebSettings,
+    #[serde(default)]
+    pub remote: RemoteSettings,
 }
 
 impl Config {
@@ -165,6 +220,18 @@ impl Config {
 
     pub fn share(&self, name: &str) -> Option<&Share> {
         self.shares.iter().find(|s| s.name == name)
+    }
+
+    /// Retire un partage ET les droits qui s'y rapportent : un partage recréé plus tard
+    /// sous le même nom ne doit pas retrouver d'anciens droits.
+    pub fn remove_share(&mut self, name: &str) {
+        self.shares.retain(|s| s.name != name);
+        self.accounts.iter_mut().for_each(|a| {
+            a.rights.remove(name);
+        });
+        self.keys.iter_mut().for_each(|k| {
+            k.rights.remove(name);
+        });
     }
 
     /// Droit effectif d'un ensemble de droits sur un partage (lecture seule imposée par
@@ -210,7 +277,7 @@ mod tests {
     fn read_only_share_caps_rights() {
         let cfg = Config {
             shares: vec![
-                Share { name: "photos".into(), path: "C:/p".into(), read_only: true, files: vec![] },
+                Share { name: "photos".into(), path: "C:/p".into(), read_only: true, files: vec![], via_web: false },
                 Share::folder("docs".into(), "C:/d".into()),
                 Share::collection("lot".into(), vec!["C:/x/a.txt".into()]),
             ],

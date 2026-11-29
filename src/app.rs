@@ -5,7 +5,7 @@ use crate::config::{Config, Share};
 use crate::lang::{self, Lang};
 use crate::server::Server;
 use rusty_core::settings::CommonSettings;
-use rusty_core::update::{self, Release};
+use rusty_core::update::{self, Release, UpdateStatus};
 use rusty_ui::rusty_logo::{Logo, LogoAnim};
 use rusty_ui::{self as ui_kit, Tone};
 use std::path::PathBuf;
@@ -59,9 +59,24 @@ pub struct Forms {
     /// Lecteurs détectés cochés pour un partage groupé.
     pub drives_checked: std::collections::BTreeSet<PathBuf>,
     pub port: String,
+    /// Limites de la vue web (saisies texte : upload Mo, zip Mo, zip éléments, jours de corbeille).
+    pub web: [String; 4],
+}
+
+/// Opération longue sur le serveur : état « en cours » visible jusqu'à sa fin.
+enum Busy {
+    Starting(Receiver<Result<Server, String>>),
+    /// `restart` : relancer le serveur une fois arrêté (demande de la page d'administration web).
+    Stopping(Receiver<()>, bool),
 }
 
 pub struct App {
+    ctx: egui::Context,
+    /// Redirection de port UPnP en cours (accès depuis l'extérieur).
+    pub remote: Option<crate::remote::Mapping>,
+    /// Fenêtre d'avertissement de risque avant d'activer l'accès extérieur.
+    pub show_remote_warning: bool,
+    pub remote_ack: bool,
     pub lang: Lang,
     pub work_dir: PathBuf,
     pub settings: Settings,
@@ -79,11 +94,17 @@ pub struct App {
     net_rx: Option<Receiver<bool>>,
     lang_rx: Option<Receiver<Result<usize, String>>>,
     pub update: Option<Release>,
-    update_rx: Option<Receiver<Result<Option<Release>, String>>>,
+    update_rx: Option<Receiver<UpdateStatus>>,
+    /// Vérification manuelle (bouton « Vérifier maintenant ») en cours / dernier résultat.
+    pub check_now_rx: Option<Receiver<UpdateStatus>>,
+    pub update_note: Option<(Tone, String)>,
+    /// Démarrage ou arrêt du serveur en cours (fil séparé : la fenêtre reste réactive).
+    busy: Option<Busy>,
     pub install_rx: Option<Receiver<Result<(), String>>>,
     args_rx: Receiver<Vec<String>>,
     pub section: Section,
     pub forms: Forms,
+    pub firewall: crate::ui::firewall::State,
 }
 
 impl App {
@@ -102,7 +123,12 @@ impl App {
         logo.play_launch(0.0);
         let config = Config::load(&work_dir);
         let port = config.server.port.to_string();
+        let web = [config.web.max_upload_mb, config.web.zip_max_mb, config.web.zip_max_entries, config.web.trash_days].map(|v| v.to_string());
         let mut app = Self {
+            ctx: cc.egui_ctx.clone(),
+            remote: None,
+            show_remote_warning: false,
+            remote_ack: false,
             lang,
             work_dir,
             settings,
@@ -121,10 +147,14 @@ impl App {
             lang_rx: None,
             update: None,
             update_rx: None,
+            check_now_rx: None,
+            update_note: None,
+            busy: None,
             install_rx: None,
             args_rx,
             section: Section::Shares,
-            forms: Forms { port, ..Forms::default() },
+            forms: Forms { port, web, ..Forms::default() },
+            firewall: Default::default(),
         };
         if let Some(v) = rolled_back {
             let text = app.lang.tf("kit.update_restored_text", &[("version", &v)]);
@@ -186,23 +216,79 @@ impl App {
     }
 
     pub fn start_server(&mut self, now: f64) {
-        if self.server.is_some() {
+        if self.server.is_some() || self.busy.is_some() {
             return;
         }
-        match Server::start(self.config.clone(), self.work_dir.clone(), self.lang.clone()) {
-            Ok(s) => {
+        // La page d'administration web peut demander un arrêt ou un redémarrage : on réveille la fenêtre.
+        let ctx = self.ctx.clone();
+        let wake: crate::server::Wake = Arc::new(move || ctx.request_repaint());
+        let (cfg, dir, lang) = (self.config.clone(), self.work_dir.clone(), self.lang.clone());
+        let (tx, rx) = mpsc::channel();
+        // Le démarrage peut durer plusieurs secondes (certificat, port, annonce) : fil séparé.
+        std::thread::spawn(move || {
+            let _ = tx.send(Server::start_with(cfg, dir, lang, Some(wake)));
+        });
+        self.logo.start(now);
+        self.busy = Some(Busy::Starting(rx));
+    }
+
+    /// Arrêt en fil séparé (retrait de la redirection du routeur et fin des connexions : quelques secondes).
+    pub fn stop_server_async(&mut self, now: f64, restart: bool) {
+        if self.busy.is_some() {
+            return;
+        }
+        let (remote, server) = (self.remote.take(), self.server.take());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            if let Some(m) = remote {
+                m.stop();
+            }
+            if let Some(s) = server {
+                s.stop();
+            }
+            let _ = tx.send(());
+        });
+        self.logo.start(now);
+        self.busy = Some(Busy::Stopping(rx, restart));
+    }
+
+    /// Fin d'un démarrage ou d'un arrêt : le logo prend son statut final (visible 1 s).
+    fn poll_busy(&mut self, now: f64) {
+        enum Done {
+            Started(Result<Server, String>),
+            Stopped(bool),
+        }
+        let done = match &self.busy {
+            Some(Busy::Starting(rx)) => rx.try_recv().ok().map(Done::Started),
+            Some(Busy::Stopping(rx, restart)) => rx.try_recv().ok().map(|_| Done::Stopped(*restart)),
+            None => None,
+        };
+        let Some(done) = done else { return };
+        self.busy = None;
+        match done {
+            Done::Started(Ok(s)) => {
                 self.server = Some(s);
                 self.server_error = None;
                 self.logo.finish(true, now);
             }
-            Err(e) => {
+            Done::Started(Err(e)) => {
                 self.server_error = Some(e);
                 self.logo.finish(false, now);
+            }
+            Done::Stopped(restart) => {
+                self.logo.finish(true, now);
+                if restart {
+                    self.start_server(now);
+                }
             }
         }
     }
 
     pub fn stop_server(&mut self) {
+        // La redirection du routeur est retirée avant l'arrêt : aucune trace après la fermeture.
+        if let Some(m) = self.remote.take() {
+            m.stop();
+        }
         if let Some(s) = self.server.take() {
             s.stop();
         }
@@ -233,8 +319,10 @@ impl App {
                 self.lang_rx = Some(rx);
                 if self.settings.common.check_updates {
                     let (tx, rx) = mpsc::channel();
+                    let dir = self.work_dir.clone();
                     std::thread::spawn(move || {
-                        let _ = tx.send(update::check(APP_ID, APP_ID, VERSION, &user_agent()).map_err(|e| e.to_string()));
+                        // Au plus une vérification par 24 h, sans l'API GitHub (voir rusty_core::update).
+                        let _ = tx.send(update::check_throttled(&dir, APP_ID, APP_ID, VERSION, &user_agent()));
                     });
                     self.update_rx = Some(rx);
                 }
@@ -246,12 +334,29 @@ impl App {
                 self.reload_language(ctx);
             }
         }
-        if let Some(result) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        if let Some(status) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.update_rx = None;
-            match result {
-                Ok(release) => self.update = release,
-                Err(e) => log::warn!("Vérification des mises à jour impossible : {e}"),
+            match status {
+                UpdateStatus::Available(r) => self.update = Some(r),
+                UpdateStatus::RateLimited => {
+                    self.toasts.push(Tone::Warning, self.lang.t("kit.update_rate_limited"), String::new());
+                }
+                UpdateStatus::UpToDate => {}
+                UpdateStatus::Failed(e) => log::warn!("Vérification des mises à jour impossible : {e}"),
             }
+        }
+        if let Some(status) = self.check_now_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.check_now_rx = None;
+            self.update_note = Some(match status {
+                UpdateStatus::Available(r) => {
+                    self.update = Some(r);
+                    self.show_update = true;
+                    (Tone::Info, self.lang.t("kit.update_available"))
+                }
+                UpdateStatus::RateLimited => (Tone::Warning, self.lang.t("kit.update_rate_limited")),
+                UpdateStatus::UpToDate => (Tone::Success, self.lang.t("kit.update_up_to_date")),
+                UpdateStatus::Failed(e) => (Tone::Error, e),
+            });
         }
         if let Some(result) = self.install_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.install_rx = None;
@@ -272,6 +377,34 @@ impl App {
         if self.args_rx.try_iter().count() > 0 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
+    }
+
+    /// Démarre ou arrête la redirection de port selon le réglage et l'état du serveur.
+    fn sync_remote(&mut self) {
+        let (enabled, lookup) = self.config.read().map(|c| (c.remote.enabled, c.remote.public_ip_lookup)).unwrap_or((false, false));
+        let target = self.server.as_ref().and_then(|s| s.info.lan_ip.map(|ip| std::net::SocketAddr::new(ip.into(), s.info.port)));
+        match (enabled.then_some(target).flatten(), self.remote.is_some()) {
+            (Some(local), false) => self.remote = Some(crate::remote::Mapping::start(local, lookup, user_agent())),
+            (None, true) => {
+                if let Some(m) = self.remote.take() {
+                    m.stop();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Exécute l'arrêt ou le redémarrage demandé depuis la page d'administration web.
+    fn poll_web_requests(&mut self, now: f64) {
+        use crate::server::ControlRequest;
+        if self.busy.is_some() {
+            return;
+        }
+        let Some(req) = self.server.as_ref().and_then(|s| s.take_request()) else { return };
+        let restart = req == ControlRequest::Restart;
+        self.stop_server_async(now, restart);
+        let key = if restart { "server.restarted_web" } else { "server.stopped_web" };
+        self.toasts.push(Tone::Info, self.lang.t(key), String::new());
     }
 
     fn start_install(&mut self) {
@@ -306,11 +439,20 @@ impl App {
             self.save_settings();
             self.reload_language(ctx);
         }
+        crate::ui::remote::warning_dialog(self, ctx);
         let info = self.app_info();
         ui_kit::about_window(ctx, &mut self.show_about, &tr, &info, LICENSE, REPOSITORY, AUTHORS);
         // Fenêtre Paramètres (rouage) : réglage « Rechercher les mises à jour », enregistré
         // avec les autres paramètres et lu au démarrage (voir `check_updates`).
         let mut show_settings = self.show_settings;
+        let mut check_clicked = false;
+        let checking = self.check_now_rx.is_some();
+        let note = self.update_note.clone();
+        if !show_settings {
+            // Fermée : la prochaine ouverture relit l'état du pare-feu.
+            self.firewall.reset();
+        }
+        let firewall = &mut self.firewall;
         let mut check_updates = self.settings.common.check_updates;
         ui_kit::dialog(
             ctx,
@@ -327,10 +469,34 @@ impl App {
                     &lang.t("kit.update_on"),
                     &lang.t("kit.update_off"),
                 );
+                ui.horizontal(|ui| {
+                    if ui_kit::button_enabled(ui, !checking, &lang.t("kit.update_check_now"), ui_kit::ButtonKind::Secondary).clicked() {
+                        check_clicked = true;
+                    }
+                    if checking {
+                        ui.spinner();
+                    }
+                });
+                if let Some((tone, text)) = &note {
+                    ui_kit::banner(ui, *tone, text, None);
+                }
+                crate::ui::firewall::show(firewall, ui, &lang);
             },
             |_| {},
         );
         self.show_settings = show_settings;
+        if check_clicked {
+            self.update_note = None;
+            let (dir, tx_rx) = (self.work_dir.clone(), mpsc::channel());
+            let (tx, rx) = tx_rx;
+            std::thread::spawn(move || {
+                let _ = tx.send(update::check_now(&dir, APP_ID, APP_ID, VERSION, &user_agent()));
+            });
+            self.check_now_rx = Some(rx);
+        }
+        if checking {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
         if check_updates != self.settings.common.check_updates {
             self.settings.common.check_updates = check_updates;
             self.save_settings();
@@ -349,6 +515,9 @@ impl eframe::App for App {
         let now = ctx.input(|i| i.time);
         self.zones.begin_frame(ctx);
         self.poll_kit(ctx);
+        self.poll_web_requests(now);
+        self.poll_busy(now);
+        self.sync_remote();
 
         let languages = self.lang.tf("kit.languages_count", &[("count", &rusty_core::lang::STEMS.len().to_string())]);
         let update_version = self.update.as_ref().map(|r| r.version.clone());
@@ -372,15 +541,24 @@ impl eframe::App for App {
         }
         let title = labels[selected.min(labels.len() - 1)].clone();
         let running = self.server.is_some();
-        let (label, kind) = if running {
+        let busy = self.busy.is_some();
+        let (label, kind) = if matches!(self.busy, Some(Busy::Starting(_))) {
+            (self.lang.t("server.starting"), ui_kit::ButtonKind::Secondary)
+        } else if matches!(self.busy, Some(Busy::Stopping(..))) {
+            (self.lang.t("server.stopping"), ui_kit::ButtonKind::Secondary)
+        } else if running {
             (self.lang.t("server.stop"), ui_kit::ButtonKind::Secondary)
         } else {
             (self.lang.t("server.start"), ui_kit::ButtonKind::Primary)
         };
         let mut toggle = false;
         let a = ui_kit::toolbar(ctx, &title, |ui| {
-            if ui_kit::button(ui, &label, kind).clicked() {
+            if ui_kit::button_enabled(ui, !busy, &label, kind).clicked() {
                 toggle = true;
+            }
+            if busy {
+                ui.spinner();
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
             }
             let (color, text) = if running { (ui_kit::tokens::SUCCESS, self.lang.t("server.running")) } else { (ui_kit::tokens::TEXT_MUTED, self.lang.t("server.stopped")) };
             ui.label(ui_kit::Text::Label.rich(text).color(color));
@@ -389,7 +567,7 @@ impl eframe::App for App {
             action = a;
         }
         if toggle {
-            if running { self.stop_server() } else { self.start_server(now) }
+            if running { self.stop_server_async(now, false) } else { self.start_server(now) }
         }
         match action {
             ui_kit::ChromeAction::Settings => self.show_settings = true,

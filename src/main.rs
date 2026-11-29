@@ -11,8 +11,10 @@
 mod app;
 mod auth;
 mod config;
+mod firewall;
 mod lang;
 mod paths;
+mod remote;
 mod server;
 mod ui;
 

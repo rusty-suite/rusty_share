@@ -8,6 +8,33 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.3.0] - 2026-11-29
+
+### Ajouté
+- Accès depuis l'extérieur (désactivé par défaut) : avertissement de risque, redirection de port UPnP retirée à l'arrêt, consignes de redirection manuelle en cas d'échec, adresse publique (routeur d'abord, service externe optionnel, une fois par activation), guide reverse proxy dans le README.
+- Administration web : changer le rôle d'un compte (utilisateur / administrateur), changer un mot de passe, créer un compte avec son rôle ; garde-fous (ni auto-suppression, ni auto-rétrogradation, toujours un administrateur).
+- Administration web : créer d'autres partages uniquement à partir d'un dossier déjà partagé depuis le programme de bureau (désigné par son nom, jamais par un chemin) ; seuls ces partages se retirent depuis le web, avec leurs droits.
+- Administration web : redémarrer ou arrêter le serveur, avec une étape de confirmation côté serveur ; toutes les actions d'administration sont journalisées.
+- Vue web : envoi de fichiers par glisser-déposer depuis l'ordinateur (droit d'écriture, progression, taille maximale réglable, jamais d'écrasement).
+- Vue web : bouton « Télécharger » pour l'élément sélectionné ; un dossier est envoyé en archive zip en flux, avec limites de taille et de nombre d'éléments.
+- Vue web : déplacement par glisser-déposer d'un élément sur un dossier ou sur le chemin (chemins revérifiés côté serveur).
+- Vue web : flèches précédent / suivant, dossier parent, Ctrl+Z pour annuler le dernier déplacement, renommage ou suppression (journal par session).
+- Corbeille interne dans le dossier de données : la suppression depuis le web est annulable, restauration depuis la page « Corbeille », purge après N jours (réglable).
+- Vue web : aperçu des images, PDF, audio, vidéo (avance rapide), texte et Markdown (rendu puis assaini, mode « Texte brut »), contenu isolé (`sandbox`, `nosniff`).
+- Page Serveur : limites de la vue web (envoi, zip, corbeille).
+- Paramètres : détection des règles du pare-feu Windows créées pour ce programme et bouton « Retirer la règle du pare-feu » (confirmation administrateur, uniquement les règles de cet exécutable).
+- Page Serveur et README : comment retirer le certificat installé sur d'autres appareils.
+
+### Modifié
+- Vérification des mises à jour sans l'API GitHub, une fois par 24 h au plus, avec message si la limite est atteinte ; bouton « Vérifier maintenant » dans les Paramètres (rusty_kit v0.5.0).
+- Démarrage et arrêt du serveur en tâche de fond : bouton « Démarrage... » / « Arrêt... » avec indicateur, la fenêtre reste réactive.
+- Le rôle administrateur est relu dans la configuration à chaque requête : une rétrogradation ou une suppression de compte s'applique aussitôt aux sessions déjà ouvertes.
+- Politique de sécurité : `script-src 'self'` (un seul fichier de script servi par le programme, aucun script en ligne) ; l'envoi par formulaire sans JavaScript reste possible.
+- La suppression depuis le web met l'élément à la corbeille au lieu de le détruire ; un renommage ne remplace plus un fichier existant.
+
+### Corrigé
+- Le statut final (point vert / rouge) du démarrage et de l'arrêt du serveur reste visible 1 s ; le téléchargement affiche un état « lancé ».
+
 ## [0.2.0] - 2026-11-29
 
 ### Ajouté
