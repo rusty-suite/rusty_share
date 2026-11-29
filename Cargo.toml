@@ -15,8 +15,8 @@ path = "src/main.rs"
 eframe = { version = "0.31", features = ["default"] }
 egui = "0.31"
 # Charte Rusty Suite : thème, composants, logo, langues, mise à jour (version épinglée)
-rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.3.1" }
-rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.3.1" }
+rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.3.4" }
+rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.3.4" }
 rfd = "0.15"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
