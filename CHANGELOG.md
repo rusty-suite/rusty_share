@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.3.0] - 2026-11-29
+
 ### Ajouté
 - Accès depuis l'extérieur (désactivé par défaut) : avertissement de risque, redirection de port UPnP retirée à l'arrêt, consignes de redirection manuelle en cas d'échec, adresse publique (routeur d'abord, service externe optionnel, une fois par activation), guide reverse proxy dans le README.
 - Administration web : changer le rôle d'un compte (utilisateur / administrateur), changer un mot de passe, créer un compte avec son rôle ; garde-fous (ni auto-suppression, ni auto-rétrogradation, toujours un administrateur).
