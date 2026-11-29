@@ -8,6 +8,18 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.2.0] - 2026-11-29
+
+### Ajouté
+- Fenêtre Paramètres (rouage) avec le réglage « Rechercher les mises à jour », enregistré et respecté au démarrage.
+
+### Modifié
+- Nouvelle icône de l'application (fenêtre, exécutable Windows, SVG source dans `assets/img/logo-app.svg`).
+- Kit rusty_kit passé en v0.4.0.
+
+### Corrigé
+- Après une mise à jour, la nouvelle version se relance correctement (rusty_kit v0.4.0).
+
 ## [0.1.2] - 2026-11-29
 
 ### Corrigé
