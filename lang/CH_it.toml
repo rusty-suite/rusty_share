@@ -114,6 +114,8 @@ web_trash_days = "Giorni di conservazione nel cestino (0 = mai svuotato)"
 web_help = "Gli elementi eliminati dalla vista web vanno in un cestino accanto ai dati del programma e possono essere ripristinati. Si applica subito."
 stopped_web = "Server arrestato dall'amministrazione web"
 restarted_web = "Server riavviato dall'amministrazione web"
+starting = "Avvio..."
+stopping = "Arresto..."
 
 [web]
 login = "Accedi"
@@ -203,6 +205,7 @@ server_stop_confirm = "Arrestare il server ora? Nessuno potrà raggiungerlo finc
 server_restarting = "Il server si sta riavviando. Questa pagina si ricarica tra pochi secondi."
 server_stopping = "Il server si sta arrestando. Riavviatelo dal computer."
 cancel = "Annulla"
+download_started = "Download avviato (una cartella viene preparata come zip)."
 
 [firewall]
 title = "Firewall di Windows"

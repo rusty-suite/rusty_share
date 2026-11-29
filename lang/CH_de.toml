@@ -114,6 +114,8 @@ web_trash_days = "Aufbewahrungstage im Papierkorb (0 = nie leeren)"
 web_help = "Aus der Webansicht gelöschte Elemente landen in einem Papierkorb neben den Programmdaten und können wiederhergestellt werden. Gilt sofort."
 stopped_web = "Server über die Web-Administration gestoppt"
 restarted_web = "Server über die Web-Administration neu gestartet"
+starting = "Wird gestartet ..."
+stopping = "Wird gestoppt ..."
 
 [web]
 login = "Anmelden"
@@ -203,6 +205,7 @@ server_stop_confirm = "Server jetzt stoppen? Niemand kann ihn erreichen, bis er 
 server_restarting = "Der Server startet neu. Diese Seite wird in einigen Sekunden neu geladen."
 server_stopping = "Der Server wird gestoppt. Starten Sie ihn am Computer wieder."
 cancel = "Abbrechen"
+download_started = "Download gestartet (ein Ordner wird als Zip vorbereitet)."
 
 [firewall]
 title = "Windows-Firewall"

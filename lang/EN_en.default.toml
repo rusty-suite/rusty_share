@@ -114,6 +114,8 @@ web_trash_days = "Days kept in the trash (0 = never purged)"
 web_help = "Deleted items from the web view go to a trash folder next to the program data, so they can be restored. Applies immediately."
 stopped_web = "Server stopped from the web administration"
 restarted_web = "Server restarted from the web administration"
+starting = "Starting..."
+stopping = "Stopping..."
 
 [web]
 login = "Sign in"
@@ -203,6 +205,7 @@ server_stop_confirm = "Stop the server now? Nobody can reach it until it is star
 server_restarting = "The server is restarting. This page reloads in a few seconds."
 server_stopping = "The server is stopping. Start it again from the computer."
 cancel = "Cancel"
+download_started = "Download started (a folder is prepared as a zip)."
 
 [firewall]
 title = "Windows firewall"
