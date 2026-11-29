@@ -55,8 +55,10 @@ key_label = "Name des Schlüssels"
 key_label_hint = "Zum Beispiel: Tablet im Wohnzimmer"
 create_key = "Schlüssel erstellen"
 key_created = "Schlüssel « {label} » erstellt"
-key_once = "Jetzt kopieren: Er wird nur einmal angezeigt (gespeichert wird nur ein Fingerabdruck). Link: https://<server>/key/<schlüssel>"
 key_hide = "Ich habe ihn kopiert"
+new_link = "Neuer Verbindungslink"
+link_created = "Verbindungslink für « {label} »"
+link_once = "Link jetzt kopieren: Er wird nur einmal angezeigt (gespeichert wird nur ein Fingerabdruck). Ein neuer Link widerruft den alten."
 
 [right]
 none = "Kein Zugriff"
