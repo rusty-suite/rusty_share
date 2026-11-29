@@ -105,6 +105,7 @@ certificate = "Certificato per gli altri dispositivi"
 certificate_help = "Per collegare una condivisione come unità di rete su Windows, o eliminare l'avviso del browser, installa questo certificato come autorità radice attendibile sul dispositivo."
 export_cert = "Salva il certificato"
 cert_saved = "Certificato salvato"
+certificate_remove = "Certificato installato su altri dispositivi: per rimuoverlo aprite la gestione certificati (Windows: certmgr.msc, Autorità di certificazione radice attendibili > Certificati; macOS: Accesso Portachiavi; Linux: eliminate il file .crt ed eseguite update-ca-certificates) ed eliminate il certificato Rusty Share (vedere l'impronta sopra)."
 
 [web]
 login = "Accedi"
@@ -140,6 +141,20 @@ key_label = "Nome della chiave"
 key_help = "La chiave viene mostrata una sola volta, alla creazione."
 key_created = "Chiave di accesso creata"
 key_once = "Copia questo indirizzo ora, non verrà più mostrato (da aggiungere dopo l'indirizzo del server):"
+
+[firewall]
+title = "Firewall di Windows"
+help = "Se all'primo avvio avete accettato la richiesta di Windows, Windows ha creato una regola per questo programma. Resta nel firewall anche dopo l'eliminazione del programma."
+checking = "Controllo del firewall..."
+none = "Nessuna regola del firewall trovata per questo programma."
+found = "{count} regola/e del firewall trovata/e per questo programma:"
+remove = "Rimuovi la regola del firewall"
+recheck = "Controlla di nuovo"
+admin_help = "La rimozione richiede i diritti di amministratore: Windows chiederà conferma. Vengono rimosse solo le regole di questo programma, mai quelle di altri programmi."
+removed = "Regola del firewall rimossa"
+denied = "Rimozione annullata: i diritti di amministratore non sono stati concessi."
+remaining = "{count} regola/e rimane/ono. Riprovate."
+failed = "Il firewall non ha potuto essere letto o modificato"
 
 [error]
 save = "Impossibile salvare le impostazioni"

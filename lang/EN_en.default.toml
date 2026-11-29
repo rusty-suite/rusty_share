@@ -105,6 +105,7 @@ certificate = "Certificate for the other devices"
 certificate_help = "To mount a share as a network drive on Windows, or to remove the browser warning, install this certificate as a trusted root on the device."
 export_cert = "Save the certificate"
 cert_saved = "Certificate saved"
+certificate_remove = "Certificate installed on other devices: to remove it, open the certificate manager (Windows: certmgr.msc, Trusted Root Certification Authorities > Certificates; macOS: Keychain Access; Linux: remove the .crt file and run update-ca-certificates) and delete the Rusty Share certificate (see its fingerprint above)."
 
 [web]
 login = "Sign in"
@@ -140,6 +141,20 @@ key_label = "Name of the key"
 key_help = "The key is shown once, at creation."
 key_created = "Access key created"
 key_once = "Copy this address now, it will not be shown again (add it after the address of the server):"
+
+[firewall]
+title = "Windows firewall"
+help = "When you accepted the Windows prompt at the first start, Windows created a rule for this program. It stays in the firewall after the program is deleted."
+checking = "Checking the firewall..."
+none = "No firewall rule found for this program."
+found = "{count} firewall rule(s) found for this program:"
+remove = "Remove the firewall rule"
+recheck = "Check again"
+admin_help = "Removing needs administrator rights: Windows will ask you to confirm. Only the rules of this program are removed, never those of other programs."
+removed = "Firewall rule removed"
+denied = "Removal cancelled: administrator rights were not granted."
+remaining = "{count} rule(s) remain. Try again."
+failed = "The firewall could not be read or changed"
 
 [error]
 save = "The settings could not be saved"
