@@ -47,15 +47,19 @@ pub struct Share {
     /// un dossier virtuel, en lecture seule, sur la page web.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<PathBuf>,
+    /// Créé depuis la page d'administration web (à partir d'un dossier déjà partagé) :
+    /// seul ce type de partage peut aussi être retiré depuis le web.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub via_web: bool,
 }
 
 impl Share {
     pub fn folder(name: String, path: PathBuf) -> Self {
-        Self { name, path, read_only: false, files: vec![] }
+        Self { name, path, read_only: false, files: vec![], via_web: false }
     }
 
     pub fn collection(name: String, files: Vec<PathBuf>) -> Self {
-        Self { name, path: PathBuf::new(), read_only: true, files }
+        Self { name, path: PathBuf::new(), read_only: true, files, via_web: false }
     }
 
     pub fn is_collection(&self) -> bool {
@@ -205,6 +209,18 @@ impl Config {
         self.shares.iter().find(|s| s.name == name)
     }
 
+    /// Retire un partage ET les droits qui s'y rapportent : un partage recréé plus tard
+    /// sous le même nom ne doit pas retrouver d'anciens droits.
+    pub fn remove_share(&mut self, name: &str) {
+        self.shares.retain(|s| s.name != name);
+        self.accounts.iter_mut().for_each(|a| {
+            a.rights.remove(name);
+        });
+        self.keys.iter_mut().for_each(|k| {
+            k.rights.remove(name);
+        });
+    }
+
     /// Droit effectif d'un ensemble de droits sur un partage (lecture seule imposée par
     /// le partage comprise).
     pub fn effective(&self, rights: &BTreeMap<String, Right>, share: &str) -> Right {
@@ -248,7 +264,7 @@ mod tests {
     fn read_only_share_caps_rights() {
         let cfg = Config {
             shares: vec![
-                Share { name: "photos".into(), path: "C:/p".into(), read_only: true, files: vec![] },
+                Share { name: "photos".into(), path: "C:/p".into(), read_only: true, files: vec![], via_web: false },
                 Share::folder("docs".into(), "C:/d".into()),
                 Share::collection("lot".into(), vec!["C:/x/a.txt".into()]),
             ],

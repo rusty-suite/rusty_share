@@ -9,6 +9,9 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 ## [Non publié]
 
 ### Ajouté
+- Administration web : changer le rôle d'un compte (utilisateur / administrateur), changer un mot de passe, créer un compte avec son rôle ; garde-fous (ni auto-suppression, ni auto-rétrogradation, toujours un administrateur).
+- Administration web : créer d'autres partages uniquement à partir d'un dossier déjà partagé depuis le programme de bureau (désigné par son nom, jamais par un chemin) ; seuls ces partages se retirent depuis le web, avec leurs droits.
+- Administration web : redémarrer ou arrêter le serveur, avec une étape de confirmation côté serveur ; toutes les actions d'administration sont journalisées.
 - Vue web : envoi de fichiers par glisser-déposer depuis l'ordinateur (droit d'écriture, progression, taille maximale réglable, jamais d'écrasement).
 - Vue web : bouton « Télécharger » pour l'élément sélectionné ; un dossier est envoyé en archive zip en flux, avec limites de taille et de nombre d'éléments.
 - Vue web : déplacement par glisser-déposer d'un élément sur un dossier ou sur le chemin (chemins revérifiés côté serveur).
@@ -20,6 +23,7 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 - Page Serveur et README : comment retirer le certificat installé sur d'autres appareils.
 
 ### Modifié
+- Le rôle administrateur est relu dans la configuration à chaque requête : une rétrogradation ou une suppression de compte s'applique aussitôt aux sessions déjà ouvertes.
 - Politique de sécurité : `script-src 'self'` (un seul fichier de script servi par le programme, aucun script en ligne) ; l'envoi par formulaire sans JavaScript reste possible.
 - La suppression depuis le web met l'élément à la corbeille au lieu de le détruire ; un renommage ne remplace plus un fichier existant.
 

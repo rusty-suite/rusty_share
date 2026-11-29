@@ -64,6 +64,7 @@ pub struct Forms {
 }
 
 pub struct App {
+    ctx: egui::Context,
     pub lang: Lang,
     pub work_dir: PathBuf,
     pub settings: Settings,
@@ -107,6 +108,7 @@ impl App {
         let port = config.server.port.to_string();
         let web = [config.web.max_upload_mb, config.web.zip_max_mb, config.web.zip_max_entries, config.web.trash_days].map(|v| v.to_string());
         let mut app = Self {
+            ctx: cc.egui_ctx.clone(),
             lang,
             work_dir,
             settings,
@@ -194,7 +196,10 @@ impl App {
         if self.server.is_some() {
             return;
         }
-        match Server::start(self.config.clone(), self.work_dir.clone(), self.lang.clone()) {
+        // La page d'administration web peut demander un arrêt ou un redémarrage : on réveille la fenêtre.
+        let ctx = self.ctx.clone();
+        let wake: crate::server::Wake = Arc::new(move || ctx.request_repaint());
+        match Server::start_with(self.config.clone(), self.work_dir.clone(), self.lang.clone(), Some(wake)) {
             Ok(s) => {
                 self.server = Some(s);
                 self.server_error = None;
@@ -279,6 +284,22 @@ impl App {
         }
     }
 
+    /// Exécute l'arrêt ou le redémarrage demandé depuis la page d'administration web.
+    fn poll_web_requests(&mut self, now: f64) {
+        use crate::server::ControlRequest;
+        let Some(req) = self.server.as_ref().and_then(|s| s.take_request()) else { return };
+        self.stop_server();
+        match req {
+            ControlRequest::Stop => {
+                self.toasts.push(Tone::Info, self.lang.t("server.stopped_web"), String::new());
+            }
+            ControlRequest::Restart => {
+                self.start_server(now);
+                self.toasts.push(Tone::Info, self.lang.t("server.restarted_web"), String::new());
+            }
+        }
+    }
+
     fn start_install(&mut self) {
         let Some(release) = self.update.clone() else { return };
         let (dir, ua) = (self.work_dir.clone(), user_agent());
@@ -360,6 +381,7 @@ impl eframe::App for App {
         let now = ctx.input(|i| i.time);
         self.zones.begin_frame(ctx);
         self.poll_kit(ctx);
+        self.poll_web_requests(now);
 
         let languages = self.lang.tf("kit.languages_count", &[("count", &rusty_core::lang::STEMS.len().to_string())]);
         let update_version = self.update.as_ref().map(|r| r.version.clone());
