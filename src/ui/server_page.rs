@@ -161,6 +161,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     });
 
+    // ── Accès depuis l'extérieur (désactivé par défaut) ──
+    crate::ui::remote::show(app, ui);
+
     // ── Certificat pour les autres appareils ───────────────────────────────────
     if cfg.server.https {
         ui.label(Text::Overline.rich(lang.t("server.certificate")).color(tk::TEXT_SECONDARY));

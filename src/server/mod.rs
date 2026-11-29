@@ -28,6 +28,9 @@ pub struct Running {
     pub urls: Vec<String>,
     pub fingerprint: Option<String>,
     pub announced: bool,
+    /// Adresse du serveur sur le réseau local (cible de la redirection de port du routeur).
+    pub lan_ip: Option<Ipv4Addr>,
+    pub port: u16,
 }
 
 pub struct Server {
@@ -195,7 +198,9 @@ impl Server {
         };
         log::info!("Serveur démarré sur {addr} ({scheme})");
         let announced = announcer.is_some();
-        Ok(Self { handle, thread: Some(thread), announcer, control, info: Running { urls, fingerprint, announced } })
+        // Première adresse IPv4 du réseau local : seulement si le serveur est joignable sur le réseau.
+        let lan_ip = if settings.lan { ips.iter().find_map(|ip| if let IpAddr::V4(v4) = ip { Some(*v4) } else { None }) } else { None };
+        Ok(Self { handle, thread: Some(thread), announcer, control, info: Running { urls, fingerprint, announced, lan_ip, port: settings.port } })
     }
 
     /// Demande d'arrêt ou de redémarrage déposée par la page d'administration web.

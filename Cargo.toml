@@ -46,9 +46,11 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 ammonia = "4"
 serde_json = "1"
 tokio-stream = "0.1"
+# Accès depuis l'extérieur : redirection de port UPnP, adresse publique (même client HTTP que le kit)
+igd-next = "0.18"
+ureq = "2"
 
 [dev-dependencies]
-ureq = "2"
 
 [build-dependencies]
 winresource = "0.1"

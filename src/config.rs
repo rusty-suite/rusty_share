@@ -135,6 +135,17 @@ pub fn dns_label(s: &str) -> String {
     out.trim_matches('-').chars().take(63).collect::<String>().trim_end_matches('-').to_string()
 }
 
+/// Accès depuis l'extérieur (Internet). Désactivé par défaut : il n'est activé qu'après un
+/// avertissement de risque, et le réglage n'est enregistré qu'une fois celui-ci accepté.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RemoteSettings {
+    pub enabled: bool,
+    /// Autoriser UNE requête à un service neutre pour connaître l'adresse publique quand le
+    /// routeur ne la donne pas (désactivé par défaut : l'adresse de l'utilisateur sort alors du réseau local).
+    pub public_ip_lookup: bool,
+}
+
 /// Limites de la vue web (envoi, archive zip, corbeille). Relues à chaque requête :
 /// un changement dans l'application s'applique sans redémarrer le serveur.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,6 +194,8 @@ pub struct Config {
     pub server: ServerSettings,
     #[serde(default)]
     pub web: WebSettings,
+    #[serde(default)]
+    pub remote: RemoteSettings,
 }
 
 impl Config {

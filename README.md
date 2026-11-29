@@ -71,6 +71,20 @@ authority*, then map `https://<name>.local:8443/dav/<share>/` as a network drive
 - Data (accounts, keys, certificate) lives in the `rusty_share-data` folder: delete it to
   forget everything.
 
+## Access from outside (off by default)
+
+In **Server**, *Allow access from the Internet* shows a risk warning, then asks the router
+(UPnP) to forward the server port and removes it when the server stops. If the router
+refuses or has no UPnP, the exact rule to add by hand is shown (protocol, port, local IP).
+The public address comes from the router; only if you allow it, one request to
+`https://api.ipify.org` is made once per activation. HTTPS is required.
+
+Safer: **reverse proxy** with a domain name and a recognised certificate (Caddy example):
+point a domain to your public address, forward ports 80 and 443 of the router to the
+proxy computer, and use `share.example.org { reverse_proxy https://127.0.0.1:8443 { transport http { tls_insecure_skip_verify } } }`
+(the proxy talks to Rusty Share on the local machine). Then keep the Rusty Share port closed
+on the router.
+
 ## Licence
 
 GNU GPL v3 or later.
@@ -108,3 +122,18 @@ monter un partage en lecteur réseau. Accès par compte ou par clé, droit par p
   `.crt` de `/usr/local/share/ca-certificates/` puis `update-ca-certificates --fresh`.
 - Les données (comptes, clés, certificat) sont dans le dossier `rusty_share-data` :
   supprimez-le pour tout oublier.
+
+## Accès depuis l'extérieur (désactivé par défaut)
+
+Dans **Serveur**, *Autoriser l'accès depuis Internet* affiche un avertissement de risque,
+puis demande au routeur (UPnP) de rediriger le port et le retire à l'arrêt du serveur. Si le
+routeur refuse ou n'a pas d'UPnP, la règle à ajouter à la main est indiquée (protocole,
+port, IP locale). L'adresse publique vient du routeur ; seulement si vous l'autorisez, une
+requête à `https://api.ipify.org` est faite une fois par activation. HTTPS est exigé.
+
+Plus sûr : un **reverse proxy** avec un nom de domaine et un certificat reconnu (exemple
+Caddy) : faites pointer un domaine vers votre adresse publique, redirigez les ports 80 et 443
+du routeur vers l'ordinateur du proxy, et utilisez
+`partage.exemple.org { reverse_proxy https://127.0.0.1:8443 { transport http { tls_insecure_skip_verify } } }`
+(le proxy parle à Rusty Share sur la machine locale). Laissez alors le port de Rusty Share
+fermé sur le routeur.
