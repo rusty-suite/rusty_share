@@ -3,6 +3,8 @@ lang_name = "English"
 
 [app]
 description = "Share folders and drives on the local network"
+data_unreadable_title = "Data file unreadable"
+data_unreadable = "Some data could not be read and was kept untouched. A copy was saved: {files}"
 
 [nav]
 shares = "Shares"

@@ -3,6 +3,8 @@ lang_name = "Italiano (Svizzera)"
 
 [app]
 description = "Condividere cartelle e unità sulla rete locale"
+data_unreadable_title = "File di dati illeggibile"
+data_unreadable = "Alcuni dati non sono stati letti e sono stati conservati. È stata salvata una copia: {files}"
 
 [nav]
 shares = "Condivisioni"

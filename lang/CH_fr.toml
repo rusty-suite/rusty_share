@@ -3,6 +3,8 @@ lang_name = "Français (Suisse)"
 
 [app]
 description = "Partager des dossiers et des lecteurs sur le réseau local"
+data_unreadable_title = "Fichier de données illisible"
+data_unreadable = "Certaines données n'ont pas pu être lues et ont été conservées. Une copie est enregistrée : {files}"
 
 [nav]
 shares = "Partages"

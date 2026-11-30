@@ -8,6 +8,12 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.3.1] - 2026-11-30
+
+### Corrigé
+- Kit rusty_kit v0.5.1 : un fichier de réglages illisible est sauvegardé avant d'être remplacé.
+- Données préservées à la mise à jour : un `share.toml` (partages, comptes, clés d'accès) illisible n'est plus remplacé par une configuration vide à la prochaine sauvegarde ; chaque section est lue séparément, une copie `share.toml.bak-<date>` est conservée et un avertissement s'affiche. Les réglages du serveur partiels (anciens fichiers) sont complétés par leurs valeurs par défaut.
+
 ## [0.3.0] - 2026-11-29
 
 ### Ajouté

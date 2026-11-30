@@ -95,6 +95,7 @@ pub struct AccessKey {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ServerSettings {
     pub port: u16,
     /// HTTPS avec certificat auto-signé (désactivable pour un réseau de confiance).
@@ -203,19 +204,53 @@ impl Config {
         data_dir.join("share.toml")
     }
 
+    // Raccourci réservé aux tests : l'application passe par `load_checked` pour prévenir
+    // l'utilisateur d'une sauvegarde. Hors tests, l'avertissement « jamais utilisé » fait
+    // planter rustc 1.94 sous Linux (ICE dans le rendu du diagnostic).
+    #[cfg(test)]
     pub fn load(data_dir: &Path) -> Self {
-        std::fs::read_to_string(Self::path(data_dir))
-            .ok()
-            .and_then(|t| toml::from_str(&t).map_err(|e| log::warn!("share.toml illisible : {e}")).ok())
-            .unwrap_or_default()
+        Self::load_checked(data_dir).0
+    }
+
+    /// Charge `share.toml` section par section : une section illisible (ou un fichier
+    /// entièrement illisible) n'empêche pas de lire les autres. Dans ce cas, une copie
+    /// `share.toml.bak-<date>` est créée AVANT toute sauvegarde (qui sinon écraserait comptes,
+    /// clés et partages par des valeurs vides) ; son chemin est renvoyé pour prévenir l'utilisateur.
+    pub fn load_checked(data_dir: &Path) -> (Self, Option<PathBuf>) {
+        let path = Self::path(data_dir);
+        let Ok(text) = std::fs::read_to_string(&path) else { return (Self::default(), None) };
+        let Ok(table) = text.parse::<toml::Table>() else {
+            log::warn!("share.toml illisible");
+            return (Self::default(), crate::safe_io::backup_unreadable(&path));
+        };
+        let mut bad = false;
+        // Lit une section ; absente = défaut (ancien fichier), invalide = défaut + copie.
+        fn section<T: serde::de::DeserializeOwned + Default>(t: &toml::Table, key: &str, bad: &mut bool) -> T {
+            match t.get(key) {
+                None => T::default(),
+                Some(v) => v.clone().try_into().unwrap_or_else(|e| {
+                    log::warn!("section [{key}] de share.toml illisible : {e}");
+                    *bad = true;
+                    T::default()
+                }),
+            }
+        }
+        let cfg = Self {
+            shares: section(&table, "shares", &mut bad),
+            accounts: section(&table, "accounts", &mut bad),
+            keys: section(&table, "keys", &mut bad),
+            server: section(&table, "server", &mut bad),
+            web: section(&table, "web", &mut bad),
+            remote: section(&table, "remote", &mut bad),
+        };
+        let backup = if bad { crate::safe_io::backup_unreadable(&path) } else { None };
+        (cfg, backup)
     }
 
     pub fn save(&self, data_dir: &Path) -> std::io::Result<()> {
         let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
         // Écriture atomique : un fichier à moitié écrit ne doit jamais remplacer le bon.
-        let tmp = Self::path(data_dir).with_extension("toml.tmp");
-        std::fs::write(&tmp, text)?;
-        std::fs::rename(tmp, Self::path(data_dir))
+        crate::safe_io::write_atomic(&Self::path(data_dir), text.as_bytes())
     }
 
     pub fn share(&self, name: &str) -> Option<&Share> {
@@ -316,5 +351,47 @@ mod tests {
         cfg.save(&dir).unwrap();
         assert_eq!(Config::load(&dir), cfg);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Fichier tel qu'écrit par v0.1.0 (sans `web`, `remote`, `files`, `via_web`) : il se charge
+    /// sans perte et se ré-enregistre sans rien changer d'essentiel.
+    #[test]
+    fn share_toml_d_une_version_precedente_se_charge_sans_perte() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            Config::path(d.path()),
+            "[[shares]]\nname = \"docs\"\npath = \"/srv/docs\"\nread_only = true\n\n\
+             [[accounts]]\nuser = \"alice\"\npassword_hash = \"$argon2id$fixture\"\n[accounts.rights]\ndocs = \"ReadWrite\"\n\n\
+             [server]\nport = 8123\n",
+        )
+        .unwrap();
+        let (cfg, backup) = Config::load_checked(d.path());
+        assert!(backup.is_none());
+        assert_eq!(cfg.shares.len(), 1);
+        assert_eq!(cfg.shares[0].name, "docs");
+        assert!(cfg.shares[0].read_only && cfg.shares[0].files.is_empty() && !cfg.shares[0].via_web);
+        assert_eq!(cfg.accounts[0].user, "alice");
+        assert_eq!(cfg.accounts[0].password_hash, "$argon2id$fixture");
+        assert_eq!(cfg.accounts[0].rights["docs"], Right::ReadWrite);
+        assert_eq!(cfg.server.port, 8123);
+        assert_eq!(cfg.web, WebSettings::default());
+        cfg.save(d.path()).unwrap();
+        assert_eq!(Config::load(d.path()), cfg);
+    }
+
+    #[test]
+    fn un_fichier_illisible_est_copie_et_une_section_invalide_n_enleve_pas_les_autres() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Config::path(d.path());
+        std::fs::write(&p, "[[shares]\nname =").unwrap();
+        let (cfg, backup) = Config::load_checked(d.path());
+        assert_eq!(cfg, Config::default());
+        assert_eq!(std::fs::read_to_string(backup.unwrap()).unwrap(), "[[shares]\nname =");
+
+        let mixte = "[[shares]]\nname = \"a\"\npath = \"/a\"\n\n[server]\nport = \"pas un port\"\n";
+        std::fs::write(&p, mixte).unwrap();
+        let (cfg, backup) = Config::load_checked(d.path());
+        assert_eq!(cfg.shares.len(), 1);
+        assert!(backup.is_some());
     }
 }

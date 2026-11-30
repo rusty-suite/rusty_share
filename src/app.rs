@@ -121,7 +121,7 @@ impl App {
         ui_kit::set_texts(&cc.egui_ctx, ui_kit::KitTexts::from_lookup(|k| tr.t(k)));
         let mut logo = Logo::new(LogoAnim::Scan);
         logo.play_launch(0.0);
-        let config = Config::load(&work_dir);
+        let (config, config_backup) = Config::load_checked(&work_dir);
         let port = config.server.port.to_string();
         let web = [config.web.max_upload_mb, config.web.zip_max_mb, config.web.zip_max_entries, config.web.trash_days].map(|v| v.to_string());
         let mut app = Self {
@@ -156,6 +156,12 @@ impl App {
             forms: Forms { port, web, ..Forms::default() },
             firewall: Default::default(),
         };
+        // share.toml illisible : copie `.bak-<date>` conservée, l'utilisateur est prévenu.
+        if let Some(b) = config_backup {
+            let name = b.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let text = app.lang.t("app.data_unreadable").replace("{files}", &name);
+            app.toasts.push(Tone::Warning, app.lang.t("app.data_unreadable_title"), text);
+        }
         if let Some(v) = rolled_back {
             let text = app.lang.tf("kit.update_restored_text", &[("version", &v)]);
             app.toasts.push(Tone::Warning, app.lang.t("kit.update_restored"), text);
