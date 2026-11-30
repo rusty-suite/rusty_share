@@ -204,6 +204,10 @@ impl Config {
         data_dir.join("share.toml")
     }
 
+    // Raccourci réservé aux tests : l'application passe par `load_checked` pour prévenir
+    // l'utilisateur d'une sauvegarde. Hors tests, l'avertissement « jamais utilisé » fait
+    // planter rustc 1.94 sous Linux (ICE dans le rendu du diagnostic).
+    #[cfg(test)]
     pub fn load(data_dir: &Path) -> Self {
         Self::load_checked(data_dir).0
     }
