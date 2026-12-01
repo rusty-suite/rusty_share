@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.4.0] - 2026-12-01
+
 ### Ajouté
 - Clés de licence partagées (CodeMeter, Sentinel/HASP, FlexLM…) : relais chiffré vers le serveur de licences du fabricant, la clé ne parlant qu'à la machine où elle est branchée ; nombre de postes de la licence jamais dépassé.
 - File d'attente équitable : attribution automatique au suivant, libération après inactivité, durée maximale de session.
