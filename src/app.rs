@@ -36,12 +36,14 @@ pub struct Settings {
 pub enum Section {
     Shares,
     Access,
+    Licenses,
     Server,
 }
 
-pub const SECTIONS: [(Section, &str, &str); 3] = [
+pub const SECTIONS: [(Section, &str, &str); 4] = [
     (Section::Shares, "nav.shares", ui_kit::icons::FOLDER),
     (Section::Access, "nav.access", ui_kit::icons::VPN),
+    (Section::Licenses, "nav.licenses", ui_kit::icons::phosphor::KEY),
     (Section::Server, "nav.server", ui_kit::icons::SERVER),
 ];
 
@@ -61,6 +63,8 @@ pub struct Forms {
     pub port: String,
     /// Limites de la vue web (saisies texte : upload Mo, zip Mo, zip éléments, jours de corbeille).
     pub web: [String; 4],
+    /// Nom d'une nouvelle licence partagée.
+    pub license_name: String,
 }
 
 /// Opération longue sur le serveur : état « en cours » visible jusqu'à sa fin.
@@ -586,6 +590,7 @@ impl eframe::App for App {
         ui_kit::content(ctx, true, |ui| match self.section {
             Section::Shares => crate::ui::shares::show(self, ui),
             Section::Access => crate::ui::access::show(self, ui),
+            Section::Licenses => crate::ui::licenses_page::show(self, ui),
             Section::Server => crate::ui::server_page::show(self, ui),
         });
 

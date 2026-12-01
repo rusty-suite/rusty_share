@@ -2,6 +2,7 @@
 
 pub mod access;
 pub mod firewall;
+pub mod licenses_page;
 pub mod remote;
 pub mod server_page;
 pub mod shares;

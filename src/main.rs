@@ -13,6 +13,8 @@ mod auth;
 mod config;
 mod firewall;
 mod lang;
+mod license_client;
+mod licenses;
 mod paths;
 mod remote;
 mod safe_io;
@@ -33,6 +35,12 @@ fn main() -> eframe::Result<()> {
         update::Startup::Normal => None,
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Lien « rusty-share:// » (bouton « Monter sur ma machine » de la page web) : assistant
+    // de licence dans sa propre fenêtre, sans passer par l'instance unique.
+    if let Some(link) = args.iter().find(|a| a.starts_with("rusty-share://")) {
+        return license_client::run(link, lang::load(&work_dir, &settings.common.language));
+    }
+    license_client::register_protocol();
     let args_rx = match instance::start(app::APP_ID, &args) {
         instance::Instance::Secondary => return Ok(()),
         instance::Instance::Primary(rx) => rx,
