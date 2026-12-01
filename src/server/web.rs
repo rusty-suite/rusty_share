@@ -52,6 +52,10 @@ pub struct AppState {
     pub control: Arc<Control>,
     /// Dernière purge de la corbeille (secondes Unix) : au plus une par heure.
     last_purge: std::sync::atomic::AtomicU64,
+    /// Empreinte du certificat HTTPS (lien de l'assistant de licences).
+    pub fingerprint: Option<String>,
+    /// File d'attente des licences partagées de ce serveur.
+    pub licenses: Arc<crate::licenses::Broker>,
 }
 
 impl AppState {
@@ -68,6 +72,8 @@ impl AppState {
             trash,
             control,
             last_purge: std::sync::atomic::AtomicU64::new(0),
+            fingerprint: None,
+            licenses: Default::default(),
         };
         st.purge_trash();
         st
@@ -117,6 +123,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/op/{share}/{*path}", post(op))
         .merge(super::admin::routes())
         .merge(super::api::routes())
+        .merge(super::licenses::routes())
         .route("/dav/{share}", any(dav))
         .route("/dav/{share}/", any(dav))
         .route("/dav/{share}/{*path}", any(dav))
@@ -241,7 +248,11 @@ async fn home(State(st): St, headers: HeaderMap) -> Response {
     if rows.is_empty() {
         rows = format!("<tr><td class=\"muted\">{}</td></tr>", esc(&st.t("web.no_share")));
     }
-    let admin = if auth::is_admin_now(&cfg, &w) { format!("<a href=\"/admin\">{}</a> ", esc(&st.t("web.admin"))) } else { String::new() };
+    let mut admin = if auth::is_admin_now(&cfg, &w) { format!("<a href=\"/admin\">{}</a> ", esc(&st.t("web.admin"))) } else { String::new() };
+    // Licences partagées accessibles à ce compte : lien vers leur page.
+    if matches!(&w, Who::User { name, .. } if cfg.licenses.iter().any(|l| l.allows(name))) {
+        admin.insert_str(0, &format!("<a href=\"/licenses\">{}</a> ", esc(&st.t("licenses.title"))));
+    }
     let body = format!(
         "<div class=\"top\"><div><h1>Rusty Share</h1><div class=\"muted\">{} {}</div></div><div>{admin}<form class=\"inline\" method=\"post\" action=\"/logout\"><input type=\"hidden\" name=\"csrf\" value=\"{}\"><button class=\"alt\">{}</button></form></div></div>\
          <div class=\"card\"><table>{rows}</table></div><p class=\"muted\">{}</p>",

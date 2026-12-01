@@ -9,6 +9,7 @@ mod api;
 mod control;
 mod files;
 mod journal;
+pub mod licenses;
 pub mod mdns;
 mod preview;
 pub mod tls;
@@ -39,6 +40,8 @@ pub struct Server {
     announcer: Option<mdns::Announcer>,
     control: Arc<control::Control>,
     pub info: Running,
+    /// File d'attente des licences partagées (vue par l'onglet « Licences »).
+    pub licenses: Arc<crate::licenses::Broker>,
 }
 
 /// Carte réseau proposée dans les réglages.
@@ -135,7 +138,14 @@ impl Server {
         let tls = if settings.https { Some(tls::load_or_create(&data_dir, &settings.machine_name, &ips)?) } else { None };
         let fingerprint = tls.as_ref().map(|t| t.fingerprint.clone());
         let control = Arc::new(control::Control::new(wake));
-        let state = Arc::new(web::AppState::new(cfg, data_dir, settings.https, texts, control.clone()));
+        let maintenance_cfg = cfg.clone();
+        let mut app_state = web::AppState::new(cfg, data_dir, settings.https, texts, control.clone());
+        // Empreinte du certificat : incluse dans le lien de l'assistant client, qui vérifie
+        // ainsi qu'il parle bien à ce serveur (certificat auto-signé).
+        app_state.fingerprint = fingerprint.clone();
+        let broker = app_state.licenses.clone();
+        let maintenance_broker = broker.clone();
+        let state = Arc::new(app_state);
         let app = web::router(state).into_make_service_with_connect_info::<SocketAddr>();
         let handle = axum_server::Handle::new();
         let h = handle.clone();
@@ -148,6 +158,7 @@ impl Server {
                 Err(e) => return log::error!("Serveur : environnement tokio impossible : {e}"),
             };
             rt.block_on(async move {
+                licenses::spawn_maintenance(maintenance_cfg, maintenance_broker);
                 let (watch, ready) = (h.clone(), ready_tx.clone());
                 tokio::spawn(async move {
                     if watch.listening().await.is_some() {
@@ -200,7 +211,7 @@ impl Server {
         let announced = announcer.is_some();
         // Première adresse IPv4 du réseau local : seulement si le serveur est joignable sur le réseau.
         let lan_ip = if settings.lan { ips.iter().find_map(|ip| if let IpAddr::V4(v4) = ip { Some(*v4) } else { None }) } else { None };
-        Ok(Self { handle, thread: Some(thread), announcer, control, info: Running { urls, fingerprint, announced, lan_ip, port: settings.port } })
+        Ok(Self { handle, thread: Some(thread), announcer, control, info: Running { urls, fingerprint, announced, lan_ip, port: settings.port }, licenses: broker })
     }
 
     /// Demande d'arrêt ou de redémarrage déposée par la page d'administration web.

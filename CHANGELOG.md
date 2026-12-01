@@ -8,6 +8,14 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.4.0] - 2026-12-01
+
+### Ajouté
+- Clés de licence partagées (CodeMeter, Sentinel/HASP, FlexLM…) : relais chiffré vers le serveur de licences du fabricant, la clé ne parlant qu'à la machine où elle est branchée ; nombre de postes de la licence jamais dépassé.
+- File d'attente équitable : attribution automatique au suivant, libération après inactivité, durée maximale de session.
+- Page web « Licences » avec le bouton « Monter sur ma machine » (assistant client ouvert par un lien `rusty-share://`, port local relié au tunnel, « Libérer »).
+- Supervision : page d'administration `/admin/licenses` et onglet « Licences » de l'application (postes occupés, file, attente moyenne, session moyenne, temps moyen de connexion, bouton « Terminer »).
+
 ## [0.3.3] - 2026-11-30
 
 ### Modifié

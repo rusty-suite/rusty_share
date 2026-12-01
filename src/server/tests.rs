@@ -71,6 +71,7 @@ fn start() -> Fixture {
         server: ServerSettings { port, https: false, machine_name: String::new(), lan: false, interface: String::new() },
         web: Default::default(),
         remote: Default::default(),
+        licenses: vec![],
     };
     let cfg = Arc::new(RwLock::new(cfg));
     let texts = crate::lang::load(&data, "EN_en");
@@ -577,4 +578,84 @@ fn web_login_is_rate_limited() {
     // Adresse bloquée : même le bon mot de passe est refusé (429), et la clé aussi.
     assert_eq!(status(agent().post(&format!("{}/login", f.base)).send_form(&[("user", "anna"), ("password", "motdepasse-anna")])), 429);
     assert_eq!(status(agent().get(&format!("{}/key/{}", f.base, f.key)).call()), 429);
+}
+
+/// Relais de licences de bout en bout : serveur de licences factice (écho), poste attribué
+/// (tunnel ouvert, octets relayés), deuxième demande en file (tunnel refusé), page
+/// d'administration réservée aux administrateurs, « Terminer » qui coupe la session.
+#[test]
+fn license_relay_end_to_end() {
+    use crate::licenses::{self, License, MountState, Vendor};
+    use std::io::{Read, Write};
+    let f = start();
+    // Serveur de licences factice : renvoie ce qu'il reçoit.
+    let echo = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let echo_port = echo.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for mut c in echo.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 64];
+                while let Ok(n) = c.read(&mut buf) {
+                    if n == 0 || c.write_all(&buf[..n]).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    let name = format!("cad-{}", f.base.rsplit(':').next().unwrap());
+    let mut lic = License::new(name.clone(), Vendor::Other);
+    lic.port = echo_port;
+    lic.accounts.insert("anna".into());
+    lic.accounts.insert("bob".into());
+    f.cfg.write().unwrap().licenses.push(lic.clone());
+    let now = std::time::Instant::now();
+    let (id_a, tok_a) = f.server.as_ref().unwrap().licenses.request(&lic, "anna", "pc1", auth::random_token(), now);
+    let (_, tok_b) = f.server.as_ref().unwrap().licenses.request(&lic, "bob", "pc2", auth::random_token(), now);
+    assert_eq!(f.server.as_ref().unwrap().licenses.state(&tok_b).unwrap().1, MountState::Queued { position: 1 });
+
+    let addr = f.base.trim_start_matches("http://").to_string();
+    let open = |token: &str| -> (u16, std::net::TcpStream) {
+        let mut s = std::net::TcpStream::connect(&addr).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        write!(s, "GET /licenses/tunnel/{token} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: rusty-license\r\n\r\n").unwrap();
+        let mut head = Vec::new();
+        let mut b = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") && s.read(&mut b).unwrap() == 1 {
+            head.push(b[0]);
+        }
+        let code = String::from_utf8_lossy(&head).split_whitespace().nth(1).unwrap().parse().unwrap();
+        (code, s)
+    };
+    let (code, mut t) = open(&tok_a);
+    assert_eq!(code, 101, "poste attribué : tunnel ouvert");
+    t.write_all(b"licence?").unwrap();
+    let mut got = [0u8; 8];
+    t.read_exact(&mut got).unwrap();
+    assert_eq!(&got, b"licence?", "octets relayés jusqu'au serveur de licences");
+    assert_eq!(open(&tok_b).0, 423, "en file d'attente : pas de tunnel");
+    assert_eq!(open("jeton-inconnu").0, 423);
+
+    // Page d'administration de la file : refusée à un utilisateur, ouverte à l'administrateur.
+    let anna = login(&f, "anna", "motdepasse-anna").unwrap();
+    assert_eq!(status(agent().get(&format!("{}/admin/licenses", f.base)).set("cookie", &anna).call()), 403);
+    let chef = login(&f, "chef", "motdepasse-chef").unwrap();
+    let page = agent().get(&format!("{}/admin/licenses", f.base)).set("cookie", &chef).call().unwrap().into_string().unwrap();
+    assert!(page.contains(&name) && page.contains("anna") && page.contains("bob"), "{}", &page[page.len().saturating_sub(1500)..]);
+    // Page de l'utilisateur : sa licence et son état.
+    let mine = agent().get(&format!("{}/licenses", f.base)).set("cookie", &anna).call().unwrap().into_string().unwrap();
+    assert!(mine.contains(&name));
+
+    // « Terminer » : la session d'Anna est coupée, Bob obtient le poste.
+    let list = f.cfg.read().unwrap().licenses.clone();
+    assert!(f.server.as_ref().unwrap().licenses.end(id_a, licenses::EndReason::Killed, &list, std::time::Instant::now()));
+    assert_eq!(f.server.as_ref().unwrap().licenses.state(&tok_b).unwrap().1, MountState::Active);
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let mut rest = Vec::new();
+    let _ = t.read_to_end(&mut rest);
+    assert!(rest.is_empty(), "connexion coupée après « Terminer »");
+    let state: serde_json::Value = agent().get(&format!("{}/licenses/state/{tok_a}", f.base)).call().unwrap().into_json().unwrap();
+    assert_eq!(state["state"], "ended");
+    assert_eq!(state["reason"], "killed");
+    assert_eq!(status(agent().post(&format!("{}/licenses/release/{tok_b}", f.base)).call()), 204);
 }
