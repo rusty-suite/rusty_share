@@ -197,6 +197,9 @@ pub struct Config {
     pub web: WebSettings,
     #[serde(default)]
     pub remote: RemoteSettings,
+    /// Clés de licence partagées (relais vers le serveur de licences du fabricant).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub licenses: Vec<crate::licenses::License>,
 }
 
 impl Config {
@@ -242,6 +245,7 @@ impl Config {
             server: section(&table, "server", &mut bad),
             web: section(&table, "web", &mut bad),
             remote: section(&table, "remote", &mut bad),
+            licenses: section(&table, "licenses", &mut bad),
         };
         let backup = if bad { crate::safe_io::backup_unreadable(&path) } else { None };
         (cfg, backup)
@@ -251,6 +255,10 @@ impl Config {
         let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
         // Écriture atomique : un fichier à moitié écrit ne doit jamais remplacer le bon.
         crate::safe_io::write_atomic(&Self::path(data_dir), text.as_bytes())
+    }
+
+    pub fn license(&self, name: &str) -> Option<&crate::licenses::License> {
+        self.licenses.iter().find(|l| l.name == name)
     }
 
     pub fn share(&self, name: &str) -> Option<&Share> {

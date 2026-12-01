@@ -36,6 +36,28 @@ Part of the **Rusty Suite**.
   announcement and certificate), to keep the share apart from the other networks.
 - 7 languages, Rusty Suite interface, built-in verified update, **portable**.
 
+## Shared license keys
+
+A license dongle (CodeMeter, Sentinel/HASP, FlexLM…) stays plugged into the Rusty Share
+computer, where the maker's license software runs in network-server mode: it is the only
+one talking to the dongle. Rusty Share relays that license server through an encrypted
+tunnel, to allowed accounts only.
+
+- **Licenses** tab: maker, license server address and port, number of seats (those of the
+  purchased license, never exceeded), release after inactivity, maximum session duration,
+  allowed accounts, and a live view of the queue (seats in use, waiting requests, average
+  wait, average session, average connection time) with an **End** button.
+- Web page **Licenses**: **Mount on my computer** opens the Rusty Share assistant on the
+  user's computer (`rusty-share://` link, registered for the user at startup). It opens a
+  local port (`127.0.0.1`, or `127.0.0.2` if a local license service already uses it) linked
+  to the tunnel; set the licensed software to look for its license server there. Closing the
+  assistant or **Release** frees the seat.
+- Fair queue: when every seat is in use, requests wait their turn and get the seat
+  automatically; an unused seat is freed after the chosen delay; administrators see the
+  queue at `/admin/licenses` (refreshed every 5 s) and can end a session.
+- Security: accounts only (never access keys), per-license permission, CSRF token, random
+  tunnel token (never logged), server certificate checked by its fingerprint.
+
 ## Security
 
 - Passwords stored as Argon2id hashes only; access keys stored as SHA-256 fingerprints
@@ -107,6 +129,31 @@ monter un partage en lecteur réseau. Accès par compte ou par clé, droit par p
   par glisser-déposer, flèches précédent / suivant, Ctrl+Z, corbeille interne,
   aperçu (images, PDF, audio, vidéo, texte, Markdown rendu ou texte brut).
 - 7 langues, interface Rusty Suite, mise à jour vérifiée, **portable**.
+
+## Clés de licence partagées
+
+Une clé de licence (CodeMeter, Sentinel/HASP, FlexLM…) reste branchée sur l'ordinateur de
+Rusty Share, où le logiciel de licence du fabricant tourne en mode serveur réseau : lui seul
+parle à la clé. Rusty Share relaie ce serveur de licences par un tunnel chiffré, aux seuls
+comptes autorisés.
+
+- Onglet **Licences** : fabricant, adresse et port du serveur de licences, nombre de postes
+  (ceux de la licence achetée, jamais dépassés), libération après inactivité, durée maximale
+  d'une session, comptes autorisés, et vue en direct de la file (postes occupés, demandes en
+  attente, attente moyenne, session moyenne, temps moyen de connexion) avec un bouton
+  **Terminer**.
+- Page web **Licences** : **Monter sur ma machine** ouvre l'assistant Rusty Share sur
+  l'ordinateur de l'utilisateur (lien `rusty-share://`, enregistré pour l'utilisateur au
+  démarrage). Il ouvre un port local (`127.0.0.1`, ou `127.0.0.2` si un service de licence
+  local l'occupe déjà) relié au tunnel ; le logiciel sous licence y cherche son serveur.
+  Fermer l'assistant ou **Libérer** rend le poste.
+- File d'attente équitable : quand tous les postes sont pris, les demandes attendent leur
+  tour et reçoivent le poste automatiquement ; un poste inutilisé est libéré après le délai
+  choisi ; les administrateurs voient la file sur `/admin/licenses` (rafraîchie toutes les
+  5 s) et peuvent terminer une session.
+- Sécurité : comptes seulement (jamais les clés d'accès), droit par licence, jeton CSRF,
+  jeton de tunnel aléatoire (jamais journalisé), certificat du serveur vérifié par son
+  empreinte.
 
 ## Ne laisser aucune trace
 
