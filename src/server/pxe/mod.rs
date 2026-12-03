@@ -13,6 +13,7 @@
 pub mod dhcp;
 pub mod iso9660;
 pub mod menu;
+pub mod ports;
 pub mod tftp;
 
 use crate::config::Config;
@@ -75,7 +76,14 @@ impl Pxe {
                 rt.block_on(async move {
                     let listener = match tokio::net::TcpListener::bind(http_addr).await {
                         Ok(l) => l,
-                        Err(e) => return drop(ready_tx.send(Err(format!("{http_addr} : {e}")))),
+                        Err(e) => {
+                            let who = if e.kind() == std::io::ErrorKind::AddrInUse { crate::server::pxe::ports::owner(http_port) } else { None };
+                            let text = match who {
+                                Some(w) => format!("HTTP ({http_port}) : port déjà utilisé par {w} — changez le port HTTP du PXE"),
+                                None => format!("{http_addr} : {e}"),
+                            };
+                            return drop(ready_tx.send(Err(text)));
+                        }
                     };
                     let files: tftp::Files = Arc::new(HashMap::from([
                         ("undionly.kpxe".to_string(), UNDIONLY),
@@ -87,7 +95,7 @@ impl Pxe {
                             tokio::spawn(tftp::serve(sock, files));
                             Ok(())
                         }
-                        Err(e) => Err(format!("TFTP (69) : {e}")),
+                        Err(e) => Err(busy_text("TFTP", 69, &e)),
                     };
                     let dhcp_status = start_dhcp(address, menu_url).await;
                     let _ = ready_tx.send(Ok((dhcp_status, tftp_status)));
@@ -119,10 +127,35 @@ impl Pxe {
 }
 
 /// ProxyDHCP sur les ports 67 (diffusion) et 4011.
+/// Message d'un port impossible à ouvrir, avec le programme qui le tient s'il est connu.
+fn busy_text(part: &str, port: u16, e: &std::io::Error) -> String {
+    match (e.kind(), ports::owner(port)) {
+        (std::io::ErrorKind::AddrInUse, Some(who)) => format!("{part} ({port}) : port déjà utilisé par {who}"),
+        _ => format!("{part} ({port}) : {e}"),
+    }
+}
+
+/// Port 67 : d'abord sur toutes les cartes ; s'il est déjà pris (souvent par le partage de
+/// connexion, Hyper-V ou VMware sur leurs cartes virtuelles), sous Windows, seulement sur
+/// la carte choisie — Windows y remet aussi les demandes diffusées.
+async fn bind_discover(address: Ipv4Addr) -> Result<tokio::net::UdpSocket, String> {
+    match tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 67)).await {
+        Ok(s) => Ok(s),
+        Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::AddrInUse => match tokio::net::UdpSocket::bind((address, 67)).await {
+            Ok(s) => {
+                log::info!("PXE : port 67 déjà pris ailleurs, écoute sur {address} seulement");
+                Ok(s)
+            }
+            Err(e2) => Err(busy_text("DHCP", 67, &e2)),
+        },
+        Err(e) => Err(busy_text("DHCP", 67, &e)),
+    }
+}
+
 async fn start_dhcp(address: Ipv4Addr, menu: String) -> Result<(), String> {
-    let discover = tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 67)).await.map_err(|e| format!("DHCP (67) : {e}"))?;
+    let discover = bind_discover(address).await?;
     discover.set_broadcast(true).map_err(|e| e.to_string())?;
-    let boot = tokio::net::UdpSocket::bind((address, 4011)).await.map_err(|e| format!("PXE (4011) : {e}"))?;
+    let boot = tokio::net::UdpSocket::bind((address, 4011)).await.map_err(|e| busy_text("PXE", 4011, &e))?;
     let menu2 = menu.clone();
     tokio::spawn(dhcp_loop(discover, address, menu, true));
     tokio::spawn(dhcp_loop(boot, address, menu2, false));
