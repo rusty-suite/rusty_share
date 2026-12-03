@@ -195,6 +195,26 @@ pub struct IsoSettings {
     /// Accès sans compte depuis le réseau local (adresses privées seulement) : nécessaire à
     /// un poste qui démarre par le réseau, qui ne peut pas se connecter.
     pub open_lan: bool,
+    /// Démarrage réseau (PXE) à partir de la bibliothèque.
+    pub pxe: PxeSettings,
+}
+
+/// Démarrage réseau (PXE) : service séparé du partage, démarré à part.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PxeSettings {
+    /// Démarrer le service à l'ouverture du programme.
+    pub auto_start: bool,
+    /// Port HTTP (en clair, réseau local) du menu et des images.
+    pub http_port: u16,
+    /// Carte réseau du démarrage réseau (nom système) ; vide = carte principale.
+    pub interface: String,
+}
+
+impl Default for PxeSettings {
+    fn default() -> Self {
+        Self { auto_start: false, http_port: 8069, interface: String::new() }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

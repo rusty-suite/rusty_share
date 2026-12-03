@@ -89,6 +89,8 @@ pub struct App {
     pub settings: Settings,
     pub config: Arc<RwLock<Config>>,
     pub server: Option<Server>,
+    /// Démarrage réseau (PXE), séparé du serveur de partage.
+    pub pxe: Option<crate::server::pxe::Pxe>,
     pub server_error: Option<String>,
     pub logo: Logo,
     pub toasts: ui_kit::Toasts,
@@ -146,6 +148,7 @@ impl App {
             settings,
             config: Arc::new(RwLock::new(config)),
             server: None,
+            pxe: None,
             server_error: None,
             logo,
             toasts: ui_kit::Toasts::default(),
@@ -184,7 +187,45 @@ impl App {
         if app.settings.autostart {
             app.start_server(0.0);
         }
+        if app.cfg().iso.pxe.auto_start {
+            app.start_pxe();
+        }
         app
+    }
+
+    /// Démarre le démarrage réseau (PXE) sur l'adresse de la carte choisie.
+    pub fn start_pxe(&mut self) {
+        if self.pxe.is_some() {
+            return;
+        }
+        let cfg = self.cfg();
+        if !cfg.iso.root.is_dir() {
+            self.toasts.push(Tone::Error, self.lang.t("pxe.error"), self.lang.t("iso.no_root"));
+            return;
+        }
+        let ips = if cfg.iso.pxe.interface.is_empty() { crate::server::local_ips() } else { crate::server::card_ips(&cfg.iso.pxe.interface).unwrap_or_default() };
+        let Some(address) = ips.into_iter().find_map(|ip| match ip {
+            std::net::IpAddr::V4(v4) => Some(v4),
+            _ => None,
+        }) else {
+            self.toasts.push(Tone::Error, self.lang.t("pxe.error"), self.lang.t("pxe.no_address"));
+            return;
+        };
+        match crate::server::pxe::Pxe::start(self.config.clone(), address, cfg.iso.pxe.http_port) {
+            Ok(p) => {
+                self.toasts.push(Tone::Success, self.lang.t("pxe.started"), p.status.menu.clone());
+                self.pxe = Some(p);
+            }
+            Err(e) => {
+                self.toasts.push(Tone::Error, self.lang.t("pxe.error"), e);
+            }
+        }
+    }
+
+    pub fn stop_pxe(&mut self) {
+        if let Some(p) = self.pxe.take() {
+            p.stop();
+        }
     }
 
     /// Copie de la configuration (lecture).
@@ -640,6 +681,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.stop_pxe();
         self.stop_server();
     }
 }
