@@ -8,6 +8,11 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.6.1] - 2026-12-03
+
+### Corrigé
+- Démarrage réseau : si le port 67 est déjà pris sur toutes les cartes (partage de connexion, Hyper-V, VMware…), écoute sur la carte choisie (Windows) ; l'onglet PXE indique quel programme tient un port occupé (67, 69, 4011 ou HTTP).
+
 ## [0.6.0] - 2026-12-03
 
 ### Ajouté
