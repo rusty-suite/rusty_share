@@ -13,6 +13,7 @@ mod journal;
 pub mod licenses;
 pub mod mdns;
 mod preview;
+pub mod pxe;
 pub mod tls;
 mod trash;
 pub mod web;
