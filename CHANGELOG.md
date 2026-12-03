@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.5.0] - 2026-12-03
+
 ### Ajouté
 - **Bibliothèque ISO**, séparée des partages de documents (onglet « ISO / PXE ») : son propre dossier racine, sa page web `/iso` (images .iso et .img du dossier et de ses sous-dossiers, taille, date, empreinte SHA-256 calculée en arrière-plan et gardée en cache, fichier `SHA256SUMS`) et son propre accès (comptes, ou toute personne du réseau local si on le règle ; jamais depuis Internet). Seules les images disque sont servies.
 - Fenêtre À propos : sceau « signé » et export du journal ; aide clavier F1 (kit Rusty Suite v0.10.0).
