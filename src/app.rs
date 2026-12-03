@@ -35,13 +35,16 @@ pub struct Settings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Shares,
+    /// Bibliothèque ISO (et, plus tard, démarrage réseau PXE), séparée des partages.
+    Iso,
     Access,
     Licenses,
     Server,
 }
 
-pub const SECTIONS: [(Section, &str, &str); 4] = [
+pub const SECTIONS: [(Section, &str, &str); 5] = [
     (Section::Shares, "nav.shares", ui_kit::icons::FOLDER),
+    (Section::Iso, "nav.iso", ui_kit::icons::phosphor::DISC),
     (Section::Access, "nav.access", ui_kit::icons::VPN),
     (Section::Licenses, "nav.licenses", ui_kit::icons::phosphor::KEY),
     (Section::Server, "nav.server", ui_kit::icons::SERVER),
@@ -625,6 +628,7 @@ impl eframe::App for App {
 
         ui_kit::content(ctx, true, |ui| match self.section {
             Section::Shares => crate::ui::shares::show(self, ui),
+            Section::Iso => crate::ui::iso_page::show(self, ui),
             Section::Access => crate::ui::access::show(self, ui),
             Section::Licenses => crate::ui::licenses_page::show(self, ui),
             Section::Server => crate::ui::server_page::show(self, ui),

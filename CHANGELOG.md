@@ -9,7 +9,7 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 ## [Non publié]
 
 ### Ajouté
-- **Bibliothèque ISO** : réglage par partage ; la page web `/iso/<partage>` liste les images disque (.iso, .img) du dossier et de ses sous-dossiers avec taille, date et empreinte SHA-256 (calculée en arrière-plan, gardée en cache tant que l'image ne change pas), et propose un fichier `SHA256SUMS`. Lien depuis l'accueil.
+- **Bibliothèque ISO**, séparée des partages de documents (onglet « ISO / PXE ») : son propre dossier racine, sa page web `/iso` (images .iso et .img du dossier et de ses sous-dossiers, taille, date, empreinte SHA-256 calculée en arrière-plan et gardée en cache, fichier `SHA256SUMS`) et son propre accès (comptes, ou toute personne du réseau local si on le règle ; jamais depuis Internet). Seules les images disque sont servies.
 - Fenêtre À propos : sceau « signé » et export du journal ; aide clavier F1 (kit Rusty Suite v0.10.0).
 
 ### Modifié
