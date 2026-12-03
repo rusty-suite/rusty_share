@@ -3771,7 +3771,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_share"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "ammonia",
  "argon2",
