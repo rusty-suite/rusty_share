@@ -16,7 +16,6 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 - Téléchargements **reprenables** (en-tête Range) : une image ou un gros fichier interrompu repart où il s'était arrêté.
 - Mise à jour refusée si l'exécutable téléchargé ne porte pas une signature valide de la suite (kit v0.10.0).
 
-
 ## [0.4.0] - 2026-12-01
 
 ### Ajouté
