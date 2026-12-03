@@ -51,19 +51,15 @@ pub struct Share {
     /// seul ce type de partage peut aussi être retiré depuis le web.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub via_web: bool,
-    /// Bibliothèque ISO : la page web montre les images disque du dossier (sous-dossiers
-    /// compris) avec leurs empreintes SHA-256 (voir `server::iso`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub iso: bool,
 }
 
 impl Share {
     pub fn folder(name: String, path: PathBuf) -> Self {
-        Self { name, path, read_only: false, files: vec![], via_web: false, iso: false }
+        Self { name, path, read_only: false, files: vec![], via_web: false }
     }
 
     pub fn collection(name: String, files: Vec<PathBuf>) -> Self {
-        Self { name, path: PathBuf::new(), read_only: true, files, via_web: false, iso: false }
+        Self { name, path: PathBuf::new(), read_only: true, files, via_web: false }
     }
 
     pub fn is_collection(&self) -> bool {
@@ -187,6 +183,20 @@ impl WebSettings {
     }
 }
 
+/// Bibliothèque ISO (et, plus tard, démarrage réseau PXE) : **séparée des partages de
+/// documents**. Son dossier racine, ses adresses (`/iso`) et son accès lui sont propres ;
+/// seules les images disque de ce dossier sont servies.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IsoSettings {
+    pub enabled: bool,
+    /// Dossier racine des images (sous-dossiers compris).
+    pub root: PathBuf,
+    /// Accès sans compte depuis le réseau local (adresses privées seulement) : nécessaire à
+    /// un poste qui démarre par le réseau, qui ne peut pas se connecter.
+    pub open_lan: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
@@ -201,6 +211,9 @@ pub struct Config {
     pub web: WebSettings,
     #[serde(default)]
     pub remote: RemoteSettings,
+    /// Bibliothèque ISO (séparée des partages).
+    #[serde(default)]
+    pub iso: IsoSettings,
     /// Clés de licence partagées (relais vers le serveur de licences du fabricant).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub licenses: Vec<crate::licenses::License>,
@@ -250,6 +263,7 @@ impl Config {
             web: section(&table, "web", &mut bad),
             remote: section(&table, "remote", &mut bad),
             licenses: section(&table, "licenses", &mut bad),
+            iso: section(&table, "iso", &mut bad),
         };
         let backup = if bad { crate::safe_io::backup_unreadable(&path) } else { None };
         (cfg, backup)
@@ -324,7 +338,7 @@ mod tests {
     fn read_only_share_caps_rights() {
         let cfg = Config {
             shares: vec![
-                Share { name: "photos".into(), path: "C:/p".into(), read_only: true, files: vec![], via_web: false, iso: false },
+                Share { name: "photos".into(), path: "C:/p".into(), read_only: true, files: vec![], via_web: false },
                 Share::folder("docs".into(), "C:/d".into()),
                 Share::collection("lot".into(), vec!["C:/x/a.txt".into()]),
             ],

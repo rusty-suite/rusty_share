@@ -1,6 +1,7 @@
-//! Bibliothèque ISO : un partage marqué « bibliothèque ISO » montre toutes les images
-//! disque de son dossier racine (sous-dossiers compris), avec taille, date et empreinte
-//! SHA-256, et un fichier `SHA256SUMS` pour vérifier les téléchargements.
+//! Bibliothèque ISO, séparée des partages de documents : toutes les images disque de son
+//! dossier racine (sous-dossiers compris), avec taille, date et empreinte SHA-256, et un
+//! fichier `SHA256SUMS` pour vérifier les téléchargements. Pages et téléchargements sous
+//! `/iso` ; aucun autre fichier du dossier n'est servi.
 //!
 //! Les empreintes sont calculées en arrière-plan (une image à la fois, fil séparé) et
 //! gardées dans `<données>/iso-sums.toml`, avec la taille et la date de l'image : une image
@@ -41,7 +42,8 @@ impl IsoFile {
     }
 }
 
-fn is_image(name: &str) -> bool {
+/// Nom de fichier d'image disque (seuls ces fichiers sont servis par la bibliothèque).
+pub fn is_image(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     EXTENSIONS.iter().any(|e| lower.ends_with(&format!(".{e}")))
 }

@@ -34,9 +34,11 @@ Part of the **Rusty Suite**.
   macOS, Linux, Android and iOS; can be turned off.
 - **Dedicated network card**: optionally serve on one chosen card only (listening,
   announcement and certificate), to keep the share apart from the other networks.
-- **ISO library**: mark a share as an ISO library and its web page lists every disk image
-  (.iso, .img) of the folder and its subfolders, with size, date and SHA-256 fingerprint
-  (computed in the background, cached), plus a `SHA256SUMS` file. Downloads can resume.
+- **ISO library** (*ISO / PXE* tab), kept apart from the document shares: its own folder,
+  its own web page (`/iso`) and its own access (accounts, or optionally anyone on the local
+  network). Every disk image (.iso, .img) of the folder and its subfolders, with size, date
+  and SHA-256 fingerprint (computed in the background, cached), plus a `SHA256SUMS` file.
+  Only disk images are served. Downloads can resume. Network boot (PXE) is planned.
 - Start the server when the program opens (setting on the server page).
 - 7 languages, Rusty Suite interface, built-in verified update (signature checked),
   F1 keyboard help, signed badge and log export in About, **portable**.
@@ -133,10 +135,12 @@ monter un partage en lecteur réseau. Accès par compte ou par clé, droit par p
 - Vue web : envoi par glisser-déposer, bouton Télécharger (dossier = zip), déplacement
   par glisser-déposer, flèches précédent / suivant, Ctrl+Z, corbeille interne,
   aperçu (images, PDF, audio, vidéo, texte, Markdown rendu ou texte brut).
-- **Bibliothèque ISO** : un partage marqué « bibliothèque ISO » montre sur sa page web
-  toutes les images disque (.iso, .img) du dossier et de ses sous-dossiers, avec taille,
-  date et empreinte SHA-256 (calculée en arrière-plan, mémorisée), et un fichier
-  `SHA256SUMS`. Les téléchargements reprennent après une coupure.
+- **Bibliothèque ISO** (onglet *ISO / PXE*), séparée des partages de documents : son propre
+  dossier, sa propre page web (`/iso`) et son propre accès (comptes, ou au choix toute
+  personne du réseau local). Toutes les images disque (.iso, .img) du dossier et de ses
+  sous-dossiers, avec taille, date et empreinte SHA-256 (calculée en arrière-plan,
+  mémorisée), et un fichier `SHA256SUMS`. Seules les images sont servies. Les
+  téléchargements reprennent après une coupure. Démarrage réseau (PXE) prévu.
 - Démarrage du serveur à l'ouverture du programme (réglage de la page Serveur).
 - 7 langues, interface Rusty Suite, mise à jour vérifiée (signature contrôlée), aide F1,
   sceau signé et export du journal dans À propos, **portable**.

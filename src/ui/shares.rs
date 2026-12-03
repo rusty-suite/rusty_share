@@ -14,7 +14,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     let mut remove = None;
     let mut toggle = None;
-    let mut iso_toggle = None;
     for (i, s) in cfg.shares.iter().enumerate() {
         ui_kit::card(ui, |ui| {
             let mut ro = s.read_only;
@@ -43,20 +42,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 });
             });
-            // Bibliothèque ISO : page des images disque du dossier avec leurs empreintes.
-            if !s.is_collection() {
-                let mut iso = s.iso;
-                let v = if iso { lang.t("server.on") } else { lang.t("server.off") };
-                ui_kit::setting_row(ui, &lang.t("iso.library"), Some(&lang.t("iso.toggle_help")), |ui| {
-                    if ui_kit::slider2(ui, &mut iso, &v).changed() {
-                        iso_toggle = Some((i, iso));
-                    }
-                });
-            }
         });
-    }
-    if let Some((i, iso)) = iso_toggle {
-        app.edit(|c| c.shares[i].iso = iso);
     }
     if let Some((i, ro)) = toggle {
         app.edit(|c| c.shares[i].read_only = ro);
