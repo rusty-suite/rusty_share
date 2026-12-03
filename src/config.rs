@@ -183,6 +183,20 @@ impl WebSettings {
     }
 }
 
+/// Bibliothèque ISO (et, plus tard, démarrage réseau PXE) : **séparée des partages de
+/// documents**. Son dossier racine, ses adresses (`/iso`) et son accès lui sont propres ;
+/// seules les images disque de ce dossier sont servies.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IsoSettings {
+    pub enabled: bool,
+    /// Dossier racine des images (sous-dossiers compris).
+    pub root: PathBuf,
+    /// Accès sans compte depuis le réseau local (adresses privées seulement) : nécessaire à
+    /// un poste qui démarre par le réseau, qui ne peut pas se connecter.
+    pub open_lan: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
@@ -197,6 +211,9 @@ pub struct Config {
     pub web: WebSettings,
     #[serde(default)]
     pub remote: RemoteSettings,
+    /// Bibliothèque ISO (séparée des partages).
+    #[serde(default)]
+    pub iso: IsoSettings,
     /// Clés de licence partagées (relais vers le serveur de licences du fabricant).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub licenses: Vec<crate::licenses::License>,
@@ -246,6 +263,7 @@ impl Config {
             web: section(&table, "web", &mut bad),
             remote: section(&table, "remote", &mut bad),
             licenses: section(&table, "licenses", &mut bad),
+            iso: section(&table, "iso", &mut bad),
         };
         let backup = if bad { crate::safe_io::backup_unreadable(&path) } else { None };
         (cfg, backup)

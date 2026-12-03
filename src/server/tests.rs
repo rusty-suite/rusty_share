@@ -72,6 +72,7 @@ fn start() -> Fixture {
         web: Default::default(),
         remote: Default::default(),
         licenses: vec![],
+        iso: Default::default(),
     };
     let cfg = Arc::new(RwLock::new(cfg));
     let texts = crate::lang::load(&data, "EN_en");
@@ -658,4 +659,73 @@ fn license_relay_end_to_end() {
     assert_eq!(state["state"], "ended");
     assert_eq!(state["reason"], "killed");
     assert_eq!(status(agent().post(&format!("{}/licenses/release/{tok_b}", f.base)).call()), 204);
+}
+
+#[test]
+fn iso_library_is_separate_from_shares_with_sums_and_resumable_downloads() {
+    let f = start();
+    // Dossier propre à la bibliothèque, hors des partages de documents.
+    let iso = f.data.join("images");
+    std::fs::create_dir_all(iso.join("sub")).unwrap();
+    std::fs::write(iso.join("sub/test.iso"), b"abc").unwrap();
+    std::fs::write(iso.join("notes.txt"), b"pas une image").unwrap();
+    let get = |path: &str, cookie: Option<&str>| {
+        let mut r = agent().get(&format!("{}{path}", f.base));
+        if let Some(c) = cookie {
+            r = r.set("Cookie", c);
+        }
+        r.call()
+    };
+    // Désactivée : rien sous /iso.
+    let cookie = login(&f, "anna", "motdepasse-anna").unwrap();
+    assert_eq!(status(get("/iso", Some(&cookie))), 404);
+    {
+        let mut c = f.cfg.write().unwrap();
+        c.iso.enabled = true;
+        c.iso.root = iso.clone();
+    }
+    // Accueil : bloc à part ; la bibliothèque n'est pas un partage.
+    let home = get("/", Some(&cookie)).unwrap().into_string().unwrap();
+    assert!(home.contains("href=\"/iso\""), "{home}");
+    assert!(!home.contains("/files/images"));
+    let page = get("/iso", Some(&cookie)).unwrap().into_string().unwrap();
+    assert!(page.contains("test.iso") && page.contains(">sub<") && page.contains("3 B") && !page.contains("notes.txt"), "{page}");
+    // Empreinte calculée en arrière-plan, puis dans SHA256SUMS et sur la page.
+    let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let mut sums = String::new();
+    for _ in 0..100 {
+        sums = get("/iso/SHA256SUMS", Some(&cookie)).unwrap().into_string().unwrap();
+        if !sums.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(sums, format!("{abc}  sub/test.iso\n"));
+    assert!(get("/iso", Some(&cookie)).unwrap().into_string().unwrap().contains(abc));
+    // Téléchargement reprenable.
+    let r = agent().get(&format!("{}/iso/file/sub/test.iso", f.base)).set("Cookie", &cookie).set("Range", "bytes=1-").call().unwrap();
+    assert_eq!(r.status(), 206);
+    assert_eq!(r.header("content-range"), Some("bytes 1-2/3"));
+    assert_eq!(r.into_string().unwrap(), "bc");
+    // Seules les images sont servies ; pas d'évasion du dossier.
+    assert_eq!(status(get("/iso/file/notes.txt", Some(&cookie))), 404);
+    assert_eq!(status(get("/iso/file/..%2Fdocs%2Fa.txt", Some(&cookie))), 404);
+    // Sans compte : redirigé vers la connexion, sauf accès libre réglé (ici 127.0.0.1, adresse locale).
+    assert_eq!(status(get("/iso", None)), 303);
+    f.cfg.write().unwrap().iso.open_lan = true;
+    assert_eq!(status(get("/iso", None)), 200);
+    assert_eq!(get("/iso/file/sub/test.iso", None).unwrap().into_string().unwrap(), "abc");
+    // L'accès libre ne touche pas aux partages de documents.
+    assert_ne!(status(get("/files/docs/a.txt", None)), 200);
+}
+
+#[test]
+fn only_private_addresses_are_local() {
+    use super::web::is_local;
+    for ip in ["127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.1.20", "169.254.3.4", "::1", "fd00::5", "fe80::1", "::ffff:192.168.1.2"] {
+        assert!(is_local(ip.parse().unwrap()), "{ip}");
+    }
+    for ip in ["8.8.8.8", "172.32.0.1", "2001:db8::1", "::ffff:8.8.8.8"] {
+        assert!(!is_local(ip.parse().unwrap()), "{ip}");
+    }
 }

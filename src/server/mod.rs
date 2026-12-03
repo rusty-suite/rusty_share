@@ -8,6 +8,7 @@ mod admin;
 mod api;
 mod control;
 mod files;
+pub mod iso;
 mod journal;
 pub mod licenses;
 pub mod mdns;
