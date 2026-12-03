@@ -8,6 +8,16 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.6.0] - 2026-12-03
+
+### Ajouté
+- **Démarrage réseau (PXE)** dans l'onglet « ISO / PXE », service séparé du partage de documents (démarré et arrêté à part, option « démarrer à l'ouverture ») : les ordinateurs du réseau démarrent sur les images de la bibliothèque sans clé USB.
+  - ProxyDHCP (ports 67 et 4011) : répond seulement aux machines qui démarrent par le réseau, sans attribuer d'adresse — le serveur DHCP existant reste en place ;
+  - TFTP (port 69) avec les programmes iPXE officiels (BIOS et UEFI x86-64) intégrés ;
+  - menu iPXE construit automatiquement depuis la bibliothèque ;
+  - Linux (Ubuntu et dérivées, Debian Live, Fedora/RHEL, Arch, SystemRescue) : noyau et initrd lus directement dans l'ISO avec les bons paramètres ; autres images : ISO entière (sanboot) ;
+  - HTTP en clair réservé au réseau local, lecture seule, seulement la bibliothèque ; choix de la carte réseau et du port.
+
 ## [0.5.0] - 2026-12-03
 
 ### Ajouté

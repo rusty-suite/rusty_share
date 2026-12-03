@@ -1,6 +1,6 @@
 //! Onglet « ISO / PXE » : bibliothèque d'images disque, **séparée des partages de
-//! documents** (son propre dossier racine, sa page web `/iso`, son propre accès). Le
-//! démarrage réseau (PXE) viendra dans cet onglet.
+//! documents** (son propre dossier racine, sa page web `/iso`, son propre accès), et
+//! démarrage réseau (PXE) des images de la bibliothèque, service démarré à part.
 
 use crate::app::App;
 use rusty_ui::{self as ui_kit, tokens as tk, Text, Tone};
@@ -70,5 +70,68 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if iso.open_lan {
         ui_kit::banner(ui, Tone::Warning, &lang.t("iso.open_lan_warning"), None);
     }
-    ui_kit::banner(ui, Tone::Info, &lang.t("iso.pxe_later"), None);
+    pxe_section(app, ui);
+}
+
+/// Démarrage réseau (PXE) : état des trois parties, démarrer / arrêter, réglages.
+fn pxe_section(app: &mut App, ui: &mut egui::Ui) {
+    let lang = app.lang.clone();
+    ui.add_space(tk::SPACE_3);
+    ui.label(Text::Overline.rich(lang.t("pxe.title")).color(tk::TEXT_SECONDARY));
+    ui.label(Text::Caption.rich(lang.t("pxe.intro")).color(tk::TEXT_SECONDARY));
+    let running = app.pxe.is_some();
+    ui_kit::card(ui, |ui| {
+        if let Some(p) = &app.pxe {
+            ui_kit::banner(ui, Tone::Success, &lang.tf("pxe.running", &[("address", &p.status.address.to_string())]), Some(&lang.t("pxe.running_help")));
+            ui_kit::copy_value(ui, "pxe_menu", &p.status.menu);
+            for (part, status) in [("DHCP", &p.status.dhcp), ("TFTP", &p.status.tftp)] {
+                match status {
+                    Ok(()) => {
+                        ui.label(Text::Caption.rich(lang.tf("pxe.part_ok", &[("part", part)])).color(tk::SUCCESS));
+                    }
+                    Err(e) => ui_kit::banner(ui, Tone::Warning, &lang.tf("pxe.part_failed", &[("part", part)]), Some(&format!("{e} — {}", lang.t("pxe.port_help")))),
+                }
+            }
+        } else {
+            ui.label(Text::Body.rich(lang.t("pxe.stopped")).color(tk::TEXT_SECONDARY));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let (label, kind) = if running { (lang.t("pxe.stop"), ui_kit::ButtonKind::Secondary) } else { (lang.t("pxe.start"), ui_kit::ButtonKind::Primary) };
+            if ui_kit::button(ui, &label, kind).clicked() {
+                if running {
+                    app.stop_pxe();
+                } else {
+                    app.start_pxe();
+                }
+            }
+        });
+    });
+    // Réglages (appliqués au prochain démarrage du service).
+    let mut s = app.cfg().iso.pxe.clone();
+    let mut changed = false;
+    ui_kit::card(ui, |ui| {
+        let v = if s.auto_start { lang.t("server.on") } else { lang.t("server.off") };
+        ui_kit::setting_row(ui, &lang.t("pxe.auto_start"), None, |ui| {
+            changed |= ui_kit::slider2(ui, &mut s.auto_start, &v).changed();
+        });
+        ui.add_enabled_ui(!running, |ui| {
+            ui_kit::setting_row(ui, &lang.t("pxe.http_port"), Some(&lang.t("pxe.http_port_help")), |ui| {
+                changed |= ui.add(egui::DragValue::new(&mut s.http_port).range(1024..=65535)).changed();
+            });
+            let cards = crate::server::net_cards();
+            let mut labels = vec![lang.t("pxe.main_card")];
+            labels.extend(cards.iter().map(|c| c.label.clone()));
+            let mut idx = cards.iter().position(|c| c.id == s.interface).map(|i| i + 1).unwrap_or(0);
+            ui_kit::setting_row(ui, &lang.t("pxe.card"), Some(&lang.t("pxe.card_help")), |ui| {
+                if ui_kit::select(ui, "pxe_card", &mut idx, &labels) {
+                    s.interface = if idx == 0 { String::new() } else { cards[idx - 1].id.clone() };
+                    changed = true;
+                }
+            });
+        });
+        ui.label(Text::Caption.rich(lang.t("pxe.limits")).color(tk::TEXT_MUTED));
+    });
+    if changed {
+        app.edit(|c| c.iso.pxe = s.clone());
+    }
 }

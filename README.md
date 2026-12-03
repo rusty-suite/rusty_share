@@ -38,7 +38,11 @@ Part of the **Rusty Suite**.
   its own web page (`/iso`) and its own access (accounts, or optionally anyone on the local
   network). Every disk image (.iso, .img) of the folder and its subfolders, with size, date
   and SHA-256 fingerprint (computed in the background, cached), plus a `SHA256SUMS` file.
-  Only disk images are served. Downloads can resume. Network boot (PXE) is planned.
+  Only disk images are served. Downloads can resume.
+- **Network boot (PXE)**, a service separate from sharing: computers on the network boot
+  from the library images (ProxyDHCP that gives no address, TFTP with the official iPXE,
+  automatic menu; Linux kernels read straight from the ISO, other images booted whole).
+  Secure Boot must be off on the computers that boot.
 - Start the server when the program opens (setting on the server page).
 - 7 languages, Rusty Suite interface, built-in verified update (signature checked),
   F1 keyboard help, signed badge and log export in About, **portable**.
@@ -140,7 +144,11 @@ monter un partage en lecteur réseau. Accès par compte ou par clé, droit par p
   personne du réseau local). Toutes les images disque (.iso, .img) du dossier et de ses
   sous-dossiers, avec taille, date et empreinte SHA-256 (calculée en arrière-plan,
   mémorisée), et un fichier `SHA256SUMS`. Seules les images sont servies. Les
-  téléchargements reprennent après une coupure. Démarrage réseau (PXE) prévu.
+  téléchargements reprennent après une coupure.
+- **Démarrage réseau (PXE)**, service séparé du partage : les ordinateurs du réseau
+  démarrent sur les images de la bibliothèque (ProxyDHCP qui n'attribue aucune adresse,
+  TFTP avec iPXE officiel, menu automatique ; noyaux Linux lus dans l'ISO, autres images
+  démarrées entières). Le démarrage sécurisé doit être désactivé sur ces ordinateurs.
 - Démarrage du serveur à l'ouverture du programme (réglage de la page Serveur).
 - 7 langues, interface Rusty Suite, mise à jour vérifiée (signature contrôlée), aide F1,
   sceau signé et export du journal dans À propos, **portable**.
