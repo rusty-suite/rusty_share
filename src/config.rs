@@ -51,15 +51,19 @@ pub struct Share {
     /// seul ce type de partage peut aussi être retiré depuis le web.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub via_web: bool,
+    /// Bibliothèque ISO : la page web montre les images disque du dossier (sous-dossiers
+    /// compris) avec leurs empreintes SHA-256 (voir `server::iso`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub iso: bool,
 }
 
 impl Share {
     pub fn folder(name: String, path: PathBuf) -> Self {
-        Self { name, path, read_only: false, files: vec![], via_web: false }
+        Self { name, path, read_only: false, files: vec![], via_web: false, iso: false }
     }
 
     pub fn collection(name: String, files: Vec<PathBuf>) -> Self {
-        Self { name, path: PathBuf::new(), read_only: true, files, via_web: false }
+        Self { name, path: PathBuf::new(), read_only: true, files, via_web: false, iso: false }
     }
 
     pub fn is_collection(&self) -> bool {
@@ -320,7 +324,7 @@ mod tests {
     fn read_only_share_caps_rights() {
         let cfg = Config {
             shares: vec![
-                Share { name: "photos".into(), path: "C:/p".into(), read_only: true, files: vec![], via_web: false },
+                Share { name: "photos".into(), path: "C:/p".into(), read_only: true, files: vec![], via_web: false, iso: false },
                 Share::folder("docs".into(), "C:/d".into()),
                 Share::collection("lot".into(), vec!["C:/x/a.txt".into()]),
             ],

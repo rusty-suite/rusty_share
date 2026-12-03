@@ -56,6 +56,8 @@ pub struct AppState {
     pub fingerprint: Option<String>,
     /// File d'attente des licences partagées de ce serveur.
     pub licenses: Arc<crate::licenses::Broker>,
+    /// Empreintes SHA-256 des bibliothèques ISO (calculées en arrière-plan).
+    pub iso_sums: Arc<super::iso::Sums>,
 }
 
 impl AppState {
@@ -63,7 +65,7 @@ impl AppState {
         let trash = Trash::new(&data_dir);
         let st = Self {
             cfg,
-            data_dir,
+            data_dir: data_dir.clone(),
             https,
             sessions: Sessions::default(),
             dav_cache: Mutex::new(HashMap::new()),
@@ -74,6 +76,7 @@ impl AppState {
             last_purge: std::sync::atomic::AtomicU64::new(0),
             fingerprint: None,
             licenses: Default::default(),
+            iso_sums: super::iso::Sums::new(&data_dir),
         };
         st.purge_trash();
         st
@@ -112,6 +115,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/key/{key}", get(key_login))
         // Chaque adresse existe avec et sans barre finale : un joker vide ne correspond
         // à aucune route, et les clients WebDAV demandent toujours « /partage/ ».
+        .route("/iso/{share}", get(iso_page))
+        .route("/iso/{share}/SHA256SUMS", get(iso_sums_file))
         .route("/files/{share}", get(browse_root))
         .route("/files/{share}/", get(browse_root))
         .route("/files/{share}/{*path}", get(browse))
@@ -237,8 +242,14 @@ async fn home(State(st): St, headers: HeaderMap) -> Response {
     for s in &cfg.shares {
         let r = cfg.effective(&rights, &s.name);
         if r.can_read() {
+            // Bibliothèque ISO : lien vers sa page (images, empreintes) en plus du dossier.
+            let iso = if s.iso && !s.is_collection() {
+                format!(" <a class=\"tag\" href=\"/iso/{}\">{}</a>", enc(&s.name), esc(&st.t("iso.library")))
+            } else {
+                String::new()
+            };
             rows.push_str(&format!(
-                "<tr><td><a href=\"/files/{}/\">{}</a></td><td class=\"muted\">{}</td></tr>",
+                "<tr><td><a href=\"/files/{}/\">{}</a>{iso}</td><td class=\"muted\">{}</td></tr>",
                 enc(&s.name),
                 esc(&s.name),
                 esc(&st.t(r.key()))
@@ -378,7 +389,7 @@ async fn browse_collection(st: &AppState, headers: &HeaderMap, share: &crate::co
         [] => {}
         [name] => {
             return match share.collection_file(name).filter(|p| p.is_file()) {
-                Some(p) => download(st, p).await,
+                Some(p) => download(st, headers, p).await,
                 None => not_found(st),
             };
         }
@@ -415,7 +426,7 @@ async fn browse(State(st): St, headers: HeaderMap, UrlPath((share, rel)): UrlPat
         Err(r) => return r,
     };
     if path.is_file() {
-        return download(&st, &path).await;
+        return download(&st, &headers, &path).await;
     }
     let mut entries: Vec<(bool, String, u64)> = match std::fs::read_dir(&path) {
         Ok(it) => it
@@ -567,20 +578,129 @@ pub(super) fn attachment_header(name: &str) -> String {
     format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{}", enc(name))
 }
 
-/// Téléchargement en flux (fichiers de toute taille, mémoire constante).
-pub(super) async fn download(st: &AppState, path: &std::path::Path) -> Response {
-    let Ok(file) = tokio::fs::File::open(path).await else { return forbidden(st) };
+/// Téléchargement en flux (fichiers de toute taille, mémoire constante), **reprenable** :
+/// un en-tête `Range` envoie seulement la suite (téléchargement d'une image ISO interrompu,
+/// gestionnaires de téléchargement, futur démarrage réseau).
+pub(super) async fn download(st: &AppState, headers: &HeaderMap, path: &std::path::Path) -> Response {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    let Ok(mut file) = tokio::fs::File::open(path).await else { return forbidden(st) };
     let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let disposition = attachment_header(&name);
-    let body = Body::from_stream(tokio_util::io::ReaderStream::new(file));
+    let range = super::preview::parse_range(headers.get(header::RANGE).and_then(|v| v.to_str().ok()), len);
+    let (status, start, count) = match range {
+        super::preview::RangeReq::Full => (StatusCode::OK, 0, len),
+        super::preview::RangeReq::Partial(s, e) => (StatusCode::PARTIAL_CONTENT, s, e - s + 1),
+        super::preview::RangeReq::Unsatisfiable => {
+            let mut res = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{len}")) {
+                res.headers_mut().insert(header::CONTENT_RANGE, v);
+            }
+            return res;
+        }
+    };
+    if start > 0 && file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+        return forbidden(st);
+    }
+    let body = Body::from_stream(tokio_util::io::ReaderStream::new(file.take(count)));
     let mut res = Response::new(body);
+    *res.status_mut() = status;
     let h = res.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
     if let Ok(v) = HeaderValue::from_str(&disposition) {
         h.insert(header::CONTENT_DISPOSITION, v);
     }
-    h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(count));
+    h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if status == StatusCode::PARTIAL_CONTENT {
+        if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{}/{len}", start + count - 1)) {
+            h.insert(header::CONTENT_RANGE, v);
+        }
+    }
+    res
+}
+
+// ─── Bibliothèque ISO ─────────────────────────────────────────────────────────
+
+/// Partage marqué « bibliothèque ISO » lisible par la session, et son dossier.
+fn iso_share(st: &AppState, headers: &HeaderMap, share: &str) -> Result<(crate::config::Share, PathBuf), Response> {
+    let (_, _, _, path) = access(st, headers, share, "", true)?;
+    match st.config().share(share) {
+        Some(s) if s.iso && !s.is_collection() => Ok((s.clone(), path)),
+        _ => Err(not_found(st)),
+    }
+}
+
+/// Page de la bibliothèque : une ligne par image (dossier, taille, date, SHA-256,
+/// téléchargement), et le fichier `SHA256SUMS`. Les empreintes manquantes se calculent en
+/// arrière-plan : la page se rafraîchit seule tant qu'il en manque.
+async fn iso_page(State(st): St, headers: HeaderMap, UrlPath(share): UrlPath<String>) -> Response {
+    let (s, root) = match iso_share(&st, &headers, &share) {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let files = tokio::task::spawn_blocking(move || super::iso::scan(&root)).await.unwrap_or_default();
+    let mut rows = String::new();
+    let mut pending = 0;
+    for f in &files {
+        let sum = match st.iso_sums.get(f) {
+            super::iso::SumState::Ready(h) => format!("<code class=\"sum\">{}</code>", esc(&h)),
+            super::iso::SumState::Pending => {
+                pending += 1;
+                format!("<span class=\"muted\">{}</span>", esc(&st.t("iso.computing")))
+            }
+        };
+        rows.push_str(&format!(
+            "<tr><td><a href=\"{dl}\"><strong>{name}</strong></a><div class=\"muted\">{folder}</div></td><td>{size}</td><td class=\"muted\">{date}</td><td>{sum}</td><td><a class=\"btn\" href=\"{dl}\">{download}</a></td></tr>",
+            dl = esc(&route("files", &s.name, &f.rel)),
+            name = esc(f.name()),
+            folder = esc(f.folder()),
+            size = esc(&human(f.size)),
+            date = esc(&super::api::format_utc(f.modified)),
+            download = esc(&st.t("web.download")),
+        ));
+    }
+    if files.is_empty() {
+        rows = format!("<tr><td class=\"muted\" colspan=\"5\">{}</td></tr>", esc(&st.t("iso.empty")));
+    }
+    let total: u64 = files.iter().map(|f| f.size).sum();
+    let note = if pending > 0 { format!("<p class=\"muted\">{}</p>", esc(&st.tf("iso.pending", &[("n", &pending.to_string())]))) } else { String::new() };
+    let body = format!(
+        "<div class=\"top\"><div><h1>{title}</h1><div class=\"muted\">{summary}</div></div><div class=\"bar\"><a class=\"btn\" href=\"/\">&larr; {back}</a><a class=\"btn\" href=\"{folder}/\">{browse}</a><a class=\"btn\" href=\"/iso/{share}/SHA256SUMS\">SHA256SUMS</a></div></div>\
+         {note}<div class=\"card\"><table class=\"iso\"><tr><th>{c_name}</th><th>{c_size}</th><th>{c_date}</th><th>SHA-256</th><th></th></tr>{rows}</table></div><p class=\"muted\">{help}</p>",
+        title = esc(&st.tf("iso.title", &[("name", &s.name)])),
+        summary = esc(&st.tf("iso.summary", &[("n", &files.len().to_string()), ("size", &human(total))])),
+        back = esc(&st.t("web.back")),
+        folder = esc(&route("files", &s.name, "")),
+        browse = esc(&st.t("iso.browse")),
+        share = enc(&s.name),
+        c_name = esc(&st.t("iso.col_name")),
+        c_size = esc(&st.t("iso.col_size")),
+        c_date = esc(&st.t("iso.col_date")),
+        help = esc(&st.t("iso.help")),
+    );
+    let mut res = page(&st, &s.name, &body).into_response();
+    // Rafraîchissement doux tant que des empreintes se calculent (en-tête, pas de script).
+    if pending > 0 {
+        res.headers_mut().insert(header::REFRESH, HeaderValue::from_static("10"));
+    }
+    res
+}
+
+/// Fichier `SHA256SUMS` (format de `sha256sum -c`) des images dont l'empreinte est prête.
+async fn iso_sums_file(State(st): St, headers: HeaderMap, UrlPath(share): UrlPath<String>) -> Response {
+    let (_, root) = match iso_share(&st, &headers, &share) {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let files = tokio::task::spawn_blocking(move || super::iso::scan(&root)).await.unwrap_or_default();
+    let text = st.iso_sums.sums_file(&files);
+    let mut res = Response::new(Body::from(text));
+    let h = res.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
+    if let Ok(v) = HeaderValue::from_str(&attachment_header("SHA256SUMS")) {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
     res
 }
 

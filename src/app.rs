@@ -92,6 +92,11 @@ pub struct App {
     pub zones: ui_kit::Zones,
     pub show_language: bool,
     pub show_about: bool,
+    /// Touche F1 : fenêtre d'aide (appui court) ou raccourcis au survol (appui long).
+    pub key_help: ui_kit::KeyHelp,
+    /// Signature de l'exécutable (sceau dans À propos), lue en arrière-plan.
+    pub signature: ui_kit::SignatureBadge,
+    signature_rx: Option<Receiver<ui_kit::SignatureBadge>>,
     pub show_settings: bool,
     pub show_update: bool,
     pub online: Option<bool>,
@@ -144,6 +149,9 @@ impl App {
             zones: ui_kit::Zones::default(),
             show_language: false,
             show_about: false,
+            key_help: ui_kit::KeyHelp::default(),
+            signature: ui_kit::SignatureBadge::Checking,
+            signature_rx: Some(spawn_signature_check()),
             show_settings: false,
             show_update: false,
             online: None,
@@ -317,6 +325,10 @@ impl App {
     }
 
     fn poll_kit(&mut self, ctx: &egui::Context) {
+        if let Some(sig) = self.signature_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.signature = sig;
+            self.signature_rx = None;
+        }
         if let Some(online) = self.net_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.net_rx = None;
             self.online = Some(online);
@@ -420,16 +432,34 @@ impl App {
     fn start_install(&mut self) {
         let Some(release) = self.update.clone() else { return };
         let (dir, ua) = (self.work_dir.clone(), user_agent());
-        let checksum_text = self.lang.t("kit.update_checksum");
+        let (checksum_text, unsigned_text) = (self.lang.t("kit.update_checksum"), self.lang.t("kit.update_unsigned"));
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
+            // Une mise à jour sans signature valide de la suite est refusée par le kit.
             let r = update::install(&release, VERSION, &dir, &ua).map_err(|e| match e {
                 update::UpdateError::Checksum => checksum_text,
+                update::UpdateError::Unsigned => unsigned_text,
                 other => other.to_string(),
             });
             let _ = tx.send(r);
         });
         self.install_rx = Some(rx);
+    }
+
+    /// « Exporter le journal » (À propos) : dossier personnel et nom du compte masqués.
+    fn export_log(&mut self) {
+        let Some(dest) = rfd::FileDialog::new().set_file_name(format!("{APP_ID}-journal.log")).add_filter("Log", &["log", "txt"]).save_file() else {
+            return;
+        };
+        let log = self.work_dir.join(format!("{APP_ID}.log"));
+        match rusty_core::journal::export(&log, &dest) {
+            Ok(()) => {
+                self.toasts.push(Tone::Success, self.lang.t("kit.log_exported"), dest.display().to_string());
+            }
+            Err(e) => {
+                self.toasts.push(Tone::Error, self.lang.t("kit.log_exported"), e.to_string());
+            }
+        }
     }
 
     fn app_info(&self) -> ui_kit::AppInfo {
@@ -451,7 +481,12 @@ impl App {
         }
         crate::ui::remote::warning_dialog(self, ctx);
         let info = self.app_info();
-        ui_kit::about_window(ctx, &mut self.show_about, &tr, &info, LICENSE, REPOSITORY, AUTHORS);
+        let signature = self.signature.clone();
+        if ui_kit::about_window_with(ctx, &mut self.show_about, &tr, &info, LICENSE, REPOSITORY, AUTHORS, Some(&signature)) == ui_kit::AboutAction::ExportLog {
+            self.export_log();
+        }
+        // F1 : aide clavier (rusty_share n'a pas de raccourci propre : ceux de la suite).
+        ui_kit::help_window(ctx, &mut self.key_help, &tr, &[]);
         // Fenêtre Paramètres (rouage) : réglage « Rechercher les mises à jour », enregistré
         // avec les autres paramètres et lu au démarrage (voir `check_updates`).
         let mut show_settings = self.show_settings;
@@ -524,6 +559,7 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let now = ctx.input(|i| i.time);
         self.zones.begin_frame(ctx);
+        self.key_help.begin_frame(ctx);
         self.poll_kit(ctx);
         self.poll_web_requests(now);
         self.poll_busy(now);
@@ -602,4 +638,19 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.stop_server();
     }
+}
+
+/// Signature de l'exécutable, lue en arrière-plan au démarrage (sceau dans À propos).
+fn spawn_signature_check() -> Receiver<ui_kit::SignatureBadge> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        use rusty_core::signature::{check_self, Signature};
+        let badge = match check_self() {
+            Signature::Trusted { signer, timestamped } => ui_kit::SignatureBadge::Signed { signer, timestamped },
+            Signature::Unknown(_) if !cfg!(windows) => ui_kit::SignatureBadge::Unsupported,
+            _ => ui_kit::SignatureBadge::NotSigned,
+        };
+        let _ = tx.send(badge);
+    });
+    rx
 }

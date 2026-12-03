@@ -8,6 +8,14 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- **Bibliothèque ISO** : réglage par partage ; la page web `/iso/<partage>` liste les images disque (.iso, .img) du dossier et de ses sous-dossiers avec taille, date et empreinte SHA-256 (calculée en arrière-plan, gardée en cache tant que l'image ne change pas), et propose un fichier `SHA256SUMS`. Lien depuis l'accueil.
+- Fenêtre À propos : sceau « signé » et export du journal ; aide clavier F1 (kit Rusty Suite v0.10.0).
+
+### Modifié
+- Téléchargements **reprenables** (en-tête Range) : une image ou un gros fichier interrompu repart où il s'était arrêté.
+- Mise à jour refusée si l'exécutable téléchargé ne porte pas une signature valide de la suite (kit v0.10.0).
+
 ## [0.4.0] - 2026-12-01
 
 ### Ajouté
