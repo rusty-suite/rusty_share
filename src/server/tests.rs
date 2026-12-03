@@ -659,3 +659,38 @@ fn license_relay_end_to_end() {
     assert_eq!(state["reason"], "killed");
     assert_eq!(status(agent().post(&format!("{}/licenses/release/{tok_b}", f.base)).call()), 204);
 }
+
+#[test]
+fn iso_library_lists_images_with_sums_and_resumable_downloads() {
+    let f = start();
+    // Le partage « docs » devient une bibliothèque ISO, avec une image dans un sous-dossier.
+    std::fs::write(f.data.join("docs/sub/test.iso"), b"abc").unwrap();
+    f.cfg.write().unwrap().shares[0].iso = true;
+    let cookie = login(&f, "anna", "motdepasse-anna").unwrap();
+    let get = |path: &str| agent().get(&format!("{}{path}", f.base)).set("Cookie", &cookie).call();
+    // Accueil : lien vers la bibliothèque ; page : l'image, son dossier, sa taille.
+    assert!(get("/").unwrap().into_string().unwrap().contains("href=\"/iso/docs\""));
+    let page = get("/iso/docs").unwrap().into_string().unwrap();
+    assert!(page.contains("test.iso") && page.contains(">sub<") && page.contains("3 B"), "{page}");
+    // L'empreinte se calcule en arrière-plan, puis apparaît (page et SHA256SUMS).
+    let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let mut sums = String::new();
+    for _ in 0..100 {
+        sums = get("/iso/docs/SHA256SUMS").unwrap().into_string().unwrap();
+        if !sums.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(sums, format!("{abc}  sub/test.iso\n"));
+    assert!(get("/iso/docs").unwrap().into_string().unwrap().contains(abc));
+    // Téléchargement reprenable : seulement la suite demandée.
+    let r = agent().get(&format!("{}/files/docs/sub/test.iso", f.base)).set("Cookie", &cookie).set("Range", "bytes=1-").call().unwrap();
+    assert_eq!(r.status(), 206);
+    assert_eq!(r.header("content-range"), Some("bytes 1-2/3"));
+    assert_eq!(r.into_string().unwrap(), "bc");
+    // Un partage qui n'est pas une bibliothèque, ou sans droit : refusé.
+    assert_eq!(status(get("/iso/secret")), 403);
+    f.cfg.write().unwrap().shares[0].iso = false;
+    assert_eq!(status(get("/iso/docs")), 404);
+}
