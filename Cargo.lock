@@ -3745,8 +3745,8 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rusty_core"
-version = "0.10.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.10.0#b54f029dd1bee95fa9ccc0153729fa233b0e4e6c"
+version = "0.11.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.11.0#d1b042ea212c13d88608d2aaaaf6c62d3f5dbe0a"
 dependencies = [
  "chrono",
  "dirs",
@@ -3764,9 +3764,28 @@ dependencies = [
 [[package]]
 name = "rusty_logo"
 version = "0.1.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.10.0#b54f029dd1bee95fa9ccc0153729fa233b0e4e6c"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.11.0#d1b042ea212c13d88608d2aaaaf6c62d3f5dbe0a"
 dependencies = [
  "egui",
+]
+
+[[package]]
+name = "rusty_server"
+version = "0.11.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.11.0#d1b042ea212c13d88608d2aaaaf6c62d3f5dbe0a"
+dependencies = [
+ "argon2",
+ "axum",
+ "base64",
+ "getrandom 0.2.17",
+ "hex",
+ "log",
+ "mdns-sd",
+ "netdev",
+ "percent-encoding",
+ "rcgen",
+ "rustls-pemfile",
+ "sha2",
 ]
 
 [[package]]
@@ -3798,6 +3817,7 @@ dependencies = [
  "rustls",
  "rustls-pemfile",
  "rusty_core",
+ "rusty_server",
  "rusty_ui",
  "serde",
  "serde_json",
@@ -3816,8 +3836,8 @@ dependencies = [
 
 [[package]]
 name = "rusty_ui"
-version = "0.10.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.10.0#b54f029dd1bee95fa9ccc0153729fa233b0e4e6c"
+version = "0.11.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.11.0#d1b042ea212c13d88608d2aaaaf6c62d3f5dbe0a"
 dependencies = [
  "egui",
  "egui-phosphor",

@@ -729,3 +729,22 @@ fn only_private_addresses_are_local() {
         assert!(!is_local(ip.parse().unwrap()), "{ip}");
     }
 }
+
+#[test]
+fn opening_animation_once_per_browser_with_the_logo() {
+    let f = start();
+    // Première visite : animation (logo de Rusty Share) et cookie qui s'en souvient.
+    let first = agent().get(&format!("{}/", f.base)).call().unwrap();
+    let cookie = first.header("set-cookie").expect("cookie de l'animation").split(';').next().unwrap().to_string();
+    let html = first.into_string().unwrap();
+    assert!(html.contains("class=\"rs-splash\"") && html.contains("/static/logo.svg") && html.contains("prefers-reduced-motion"), "{html}");
+    assert!(!html.contains("<script>"), "aucun script en ligne");
+    // Le logo est servi par le serveur.
+    let logo = agent().get(&format!("{}/static/logo.svg", f.base)).call().unwrap();
+    assert!(logo.header("content-type").unwrap().starts_with("image/svg+xml"));
+    assert!(logo.into_string().unwrap().contains("<svg"));
+    // Visite suivante : plus d'animation.
+    let again = agent().get(&format!("{}/", f.base)).set("Cookie", &cookie).call().unwrap();
+    assert!(again.header("set-cookie").is_none());
+    assert!(!again.into_string().unwrap().contains("rs-splash"));
+}

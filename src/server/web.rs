@@ -175,6 +175,45 @@ pub(super) fn page(st: &AppState, title: &str, body: &str) -> Html<String> {
 
 /// Variante avec attributs de `<body>` (données pour le script) et script de la vue fichiers.
 pub(super) fn page_with(st: &AppState, title: &str, body: &str, body_attrs: &str, script: bool) -> Html<String> {
+    page_full(st, title, body, body_attrs, script, "")
+}
+
+/// Couleur du halo du logo dans l'animation d'ouverture (teinte du logo de Rusty Share).
+const SPLASH_GLOW: &str = "rgba(56, 189, 248, .35)";
+
+/// Animation d'ouverture (charte, `rusty_server::splash`) : montrée à la première visite de
+/// ce navigateur ; renvoie le bloc HTML et le cookie qui s'en souvient.
+fn splash_for(st: &AppState, headers: &HeaderMap) -> Option<(String, HeaderValue)> {
+    use rusty_server::splash;
+    let name = splash::cookie_name("rshare");
+    let cookies: Vec<&str> = headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).collect();
+    if cookies.iter().any(|c| !splash::first_visit(Some(c), &name)) {
+        return None;
+    }
+    let cookie = HeaderValue::from_str(&splash::seen_cookie(&name, st.https)).ok()?;
+    Some((splash::html_with_glow("/static/logo.svg", "Rusty Share", SPLASH_GLOW), cookie))
+}
+
+/// Style de l'animation (kit), sur le fond des pages de Rusty Share.
+fn splash_style() -> String {
+    format!(".rs-splash{{--splash-bg:#0B1120}}
+{}", rusty_server::splash::CSS)
+}
+
+/// Page avec, si besoin, l'animation d'ouverture et son cookie.
+fn page_splash(st: &AppState, headers: &HeaderMap, title: &str, body: &str) -> Response {
+    match splash_for(st, headers) {
+        Some((html, cookie)) => {
+            let mut res = page_full(st, title, body, "", false, &html).into_response();
+            res.headers_mut().append(header::SET_COOKIE, cookie);
+            res
+        }
+        None => page(st, title, body).into_response(),
+    }
+}
+
+/// Mise en page complète : `splash` est le bloc de l'animation d'ouverture (ou vide).
+fn page_full(st: &AppState, title: &str, body: &str, body_attrs: &str, script: bool, splash: &str) -> Html<String> {
     let script = if script { "<script src=\"/static/app.js\" defer></script>" } else { "" };
     Html(format!(
         r#"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -192,10 +231,12 @@ form.inline{{display:inline}}.top{{display:flex;justify-content:space-between;al
 pre.txt{{white-space:pre-wrap;word-break:break-word;background:#0F172A;border:1px solid #263042;border-radius:8px;padding:12px;overflow:auto}}
 .md{{line-height:1.6}}.md pre,.md code{{background:#0F172A;border-radius:4px;padding:2px 4px}}.md img{{max-width:100%}}.md table{{width:auto}}.md blockquote{{border-left:3px solid #3B4A63;margin:0;padding-left:12px;color:#A3AEBF}}
 img.pv,video.pv{{max-width:100%;max-height:75vh}}audio.pv{{width:100%}}iframe.pv{{width:100%;height:78vh;border:0;background:#fff}}
-</style></head><body{body_attrs}><main>{body}</main></body></html>"#,
+{splash_css}
+</style></head><body{body_attrs}>{splash}<main>{body}</main></body></html>"#,
         lang = esc(&st.texts.code().to_lowercase()),
         title = esc(title),
-        body = body
+        body = body,
+        splash_css = if splash.is_empty() { String::new() } else { splash_style() },
     ))
 }
 
@@ -236,7 +277,7 @@ pub(super) fn not_found(st: &AppState) -> Response {
 // ─── Connexion ────────────────────────────────────────────────────────────────
 
 async fn home(State(st): St, headers: HeaderMap) -> Response {
-    let Some((w, session)) = who(&st, &headers) else { return login_page(&st, None).into_response() };
+    let Some((w, session)) = who(&st, &headers) else { return login_page_splash(&st, &headers) };
     let cfg = st.config();
     let rights = auth::rights_of(&cfg, &w).cloned().unwrap_or_default();
     let mut rows = String::new();
@@ -269,7 +310,7 @@ async fn home(State(st): St, headers: HeaderMap) -> Response {
         esc(&st.t("web.logout")),
         esc(&st.t("web.dav_hint"))
     );
-    page(&st, "Rusty Share", &body).into_response()
+    page_splash(&st, &headers, "Rusty Share", &body)
 }
 
 /// Lien vers la bibliothèque ISO (bloc à part des partages de documents), si elle est active.
@@ -283,6 +324,15 @@ fn iso_link(st: &AppState, cfg: &Config) -> String {
         esc(&st.t("iso.open_library")),
         esc(&st.t("iso.web_hint")),
     )
+}
+
+/// Page de connexion d'une première visite : avec l'animation d'ouverture.
+fn login_page_splash(st: &AppState, headers: &HeaderMap) -> Response {
+    let Some((html, cookie)) = splash_for(st, headers) else { return login_page(st, None).into_response() };
+    let page = login_page(st, None).0.replacen("<main>", &format!("{html}<main>"), 1).replacen("</style>", &format!("{}</style>", splash_style()), 1);
+    let mut res = Html(page).into_response();
+    res.headers_mut().append(header::SET_COOKIE, cookie);
+    res
 }
 
 fn login_page(st: &AppState, error: Option<&str>) -> Html<String> {
