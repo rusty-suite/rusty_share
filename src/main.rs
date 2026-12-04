@@ -18,12 +18,26 @@ mod licenses;
 mod paths;
 mod remote;
 mod safe_io;
+mod serve;
 mod server;
 mod ui;
 
 use rusty_core::{instance, journal, settings, update};
 
 fn main() -> eframe::Result<()> {
+    // Mode service : serveur sans fenêtre, dossier de données imposé par le service.
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(data) = rusty_server::service::serve_args(&raw) {
+        let work_dir = data.unwrap_or_else(|| rusty_core::paths::data_dir(app::APP_ID));
+        let _ = std::fs::create_dir_all(&work_dir);
+        journal::init(app::APP_ID, app::VERSION, &work_dir);
+        rusty_core::lang::install_local(lang::PACKS, &work_dir, app::VERSION);
+        if let Err(e) = serve::run(work_dir) {
+            log::error!("Partage en service : démarrage impossible : {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let work_dir = rusty_core::paths::data_dir(app::APP_ID);
     journal::init(app::APP_ID, app::VERSION, &work_dir);
     rusty_core::lang::install_local(lang::PACKS, &work_dir, app::VERSION);

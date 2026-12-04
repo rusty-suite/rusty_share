@@ -8,6 +8,12 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- **Mode service** (standard des serveurs Rusty Suite) : page Serveur, panneau pour installer le partage en service (démarre avec l'ordinateur, sans fenêtre, redémarre seul après une panne), le redémarrer ou le retirer, avec son état (en marche depuis…, adresses). Droits d'administration demandés au système (UAC, `pkexec`). Lancement sans fenêtre : `--serve --data <dossier>`. Quand le service tourne, la fenêtre ne lance pas un second serveur sur le même port.
+
+### Modifié
+- Kit Rusty Suite v0.14.0 (mise à jour Linux par le paquet .deb, secrets chiffrés).
+
 ### Corrigé
 - Linux : le logo du programme s'affiche dans le dock et la barre des tâches (identifiant d'application = lanceur du paquet .deb).
 

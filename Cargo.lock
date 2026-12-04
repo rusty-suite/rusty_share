@@ -3745,12 +3745,13 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rusty_core"
-version = "0.11.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.11.0#d1b042ea212c13d88608d2aaaaf6c62d3f5dbe0a"
+version = "0.14.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.14.0#383c1027e285470a7364b0c799d6af353ffbb62a"
 dependencies = [
  "chrono",
  "dirs",
  "log",
+ "ring",
  "serde",
  "serde_json",
  "sha2",
@@ -3764,15 +3765,15 @@ dependencies = [
 [[package]]
 name = "rusty_logo"
 version = "0.1.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.11.0#d1b042ea212c13d88608d2aaaaf6c62d3f5dbe0a"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.14.0#383c1027e285470a7364b0c799d6af353ffbb62a"
 dependencies = [
  "egui",
 ]
 
 [[package]]
 name = "rusty_server"
-version = "0.11.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.11.0#d1b042ea212c13d88608d2aaaaf6c62d3f5dbe0a"
+version = "0.14.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.14.0#383c1027e285470a7364b0c799d6af353ffbb62a"
 dependencies = [
  "argon2",
  "axum",
@@ -3785,7 +3786,9 @@ dependencies = [
  "percent-encoding",
  "rcgen",
  "rustls-pemfile",
+ "serde",
  "sha2",
+ "toml 0.8.23",
 ]
 
 [[package]]
@@ -3797,6 +3800,7 @@ dependencies = [
  "axum",
  "axum-server",
  "base64",
+ "chrono",
  "dav-server",
  "eframe",
  "egui",
@@ -3836,8 +3840,8 @@ dependencies = [
 
 [[package]]
 name = "rusty_ui"
-version = "0.11.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.11.0#d1b042ea212c13d88608d2aaaaf6c62d3f5dbe0a"
+version = "0.14.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.14.0#383c1027e285470a7364b0c799d6af353ffbb62a"
 dependencies = [
  "egui",
  "egui-phosphor",

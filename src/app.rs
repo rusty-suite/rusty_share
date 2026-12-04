@@ -119,6 +119,8 @@ pub struct App {
     pub section: Section,
     pub forms: Forms,
     pub firewall: crate::ui::firewall::State,
+    /// Mode service du serveur (état lu en arrière-plan, actions sans bloquer la fenêtre).
+    pub service: Option<rusty_server::service::Controller>,
 }
 
 impl App {
@@ -173,6 +175,7 @@ impl App {
             section: Section::Shares,
             forms: Forms { port, web, ..Forms::default() },
             firewall: Default::default(),
+            service: None,
         };
         // share.toml illisible : copie `.bak-<date>` conservée, l'utilisateur est prévenu.
         if let Some(b) = config_backup {
@@ -184,7 +187,8 @@ impl App {
             let text = app.lang.tf("kit.update_restored_text", &[("version", &v)]);
             app.toasts.push(Tone::Warning, app.lang.t("kit.update_restored"), text);
         }
-        if app.settings.autostart {
+        // Partage démarré à l'ouverture, sauf s'il tourne déjà en service (même port).
+        if app.settings.autostart && !app.service_running() {
             app.start_server(0.0);
         }
         if app.cfg().iso.pxe.auto_start {
@@ -277,8 +281,18 @@ impl App {
         });
     }
 
+    /// Le partage tourne-t-il en service (fichier d'état récent) ? La fenêtre ne lance alors
+    /// pas un second serveur sur le même port.
+    pub fn service_running(&self) -> bool {
+        rusty_server::service::Service::current(APP_ID, APP_NAME, &self.work_dir).is_some_and(|s| matches!(s.state(), rusty_server::service::State::Running(_)))
+    }
+
     pub fn start_server(&mut self, now: f64) {
         if self.server.is_some() || self.busy.is_some() {
+            return;
+        }
+        if self.service_running() {
+            self.toasts.push(Tone::Info, self.lang.t("service.title"), self.lang.t("service.gui_disabled"));
             return;
         }
         // La page d'administration web peut demander un arrêt ou un redémarrage : on réveille la fenêtre.
