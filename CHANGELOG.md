@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.7.0] - 2026-12-04
+
 ### Ajouté
 - Vue web : **animation d'ouverture** avec le logo de Rusty Share (logo qui apparaît, nom, fondu), à la première visite de chaque navigateur, comme dans les autres serveurs de la suite ; désactivée si le système demande moins d'animations.
 
