@@ -24,10 +24,13 @@ use std::sync::Arc;
 
 /// Script de la vue fichiers, servi par le serveur (CSP : `script-src 'self'`).
 const APP_JS: &str = include_str!("webview.js");
+/// Logo du programme (animation d'ouverture des pages web).
+const LOGO_SVG: &str = include_str!("../../assets/img/logo-app.svg");
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/static/app.js", get(static_js))
+        .route("/static/logo.svg", get(static_logo))
         .route("/api/upload/{share}", post(api_upload_root))
         .route("/api/upload/{share}/", post(api_upload_root))
         .route("/api/upload/{share}/{*path}", post(api_upload))
@@ -46,6 +49,14 @@ async fn static_js() -> Response {
     let h = res.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/javascript; charset=utf-8"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    res
+}
+
+async fn static_logo() -> Response {
+    let mut res = Response::new(Body::from(LOGO_SVG));
+    let h = res.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/svg+xml"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("max-age=86400"));
     res
 }
 
