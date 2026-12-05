@@ -748,3 +748,52 @@ fn opening_animation_once_per_browser_with_the_logo() {
     assert!(again.header("set-cookie").is_none());
     assert!(!again.into_string().unwrap().contains("rs-splash"));
 }
+
+/// Jeton CSRF lu dans la page d'accueil (balise de la cloche).
+fn home_csrf(f: &Fixture, cookie: &str) -> String {
+    let page = agent().get(&format!("{}/", f.base)).set("Cookie", cookie).call().unwrap().into_string().unwrap();
+    page.split("name=\"csrf\" content=\"").nth(1).expect("cloche dans l'accueil").split('"').next().unwrap().to_string()
+}
+
+#[test]
+fn account_space_two_factor_and_notifications() {
+    let f = start();
+    let a = agent();
+    let anna = login(&f, "anna", "motdepasse-anna").unwrap();
+    let home = a.get(&format!("{}/", f.base)).set("Cookie", &anna).call().unwrap().into_string().unwrap();
+    assert!(home.contains("rs-bell") && home.contains("href=\"/account\"") && home.contains("/static/bell.js"));
+    let csrf = home_csrf(&f, &anna);
+    let loc = |r: Result<ureq::Response, ureq::Error>| r.ok().and_then(|r| r.header("location").map(str::to_string)).unwrap_or_default();
+    // E-mail et mot de passe (l'actuel est exigé).
+    assert_eq!(loc(a.post(&format!("{}/account", f.base)).set("Cookie", &anna).send_form(&[("csrf", &csrf), ("op", "email"), ("email", "anna@exemple.ch")])), "/account?ok=1");
+    assert_eq!(loc(a.post(&format!("{}/account", f.base)).set("Cookie", &anna).send_form(&[("csrf", &csrf), ("op", "password"), ("current", "faux"), ("password", "nouveau-mot-de-passe")])), "/account?err=password_current");
+    // Double authentification, puis connexion en deux étapes.
+    let secret = rusty_server::totp::new_secret();
+    let page = a.get(&format!("{}/account?setup={secret}", f.base)).set("Cookie", &anna).call().unwrap().into_string().unwrap();
+    assert!(page.contains("<svg"));
+    let raw = rusty_server::totp::base32_decode(&secret).unwrap();
+    let now = rusty_server::totp::now();
+    let code = format!("{:06}", rusty_server::totp::hotp(&raw, rusty_server::totp::step_at(now)));
+    assert_eq!(loc(a.post(&format!("{}/account", f.base)).set("Cookie", &anna).send_form(&[("csrf", &csrf), ("op", "totp_on"), ("secret", &secret), ("code", &code)])), "/account?ok=1");
+    let r = a.post(&format!("{}/login", f.base)).send_form(&[("user", "anna"), ("password", "motdepasse-anna")]).unwrap();
+    assert!(r.header("set-cookie").is_none(), "pas de session avant le code");
+    let body = r.into_string().unwrap();
+    let token = body.split("name=\"token\" value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    assert_eq!(status(a.post(&format!("{}/login/code", f.base)).send_form(&[("token", &token), ("code", &code)])), 401, "code déjà utilisé");
+    let next = format!("{:06}", rusty_server::totp::hotp(&raw, rusty_server::totp::step_at(now) + 1));
+    let r = a.post(&format!("{}/login/code", f.base)).send_form(&[("token", &token), ("code", &next)]).unwrap();
+    assert!(r.header("set-cookie").is_some_and(|c| c.starts_with("rs_session=")), "session ouverte après le code");
+    // Un administrateur change les droits d'anna : notification.
+    let chef = login(&f, "chef", "motdepasse-chef").unwrap();
+    let ccsrf = home_csrf(&f, &chef);
+    a.post(&format!("{}/admin", f.base)).set("Cookie", &chef).send_form(&[("csrf", &ccsrf), ("kind", "account"), ("action", "save"), ("id", "anna"), ("role", "user"), ("r_docs", "read")]).ok();
+    let feed: rusty_server::notify::Feed = a.get(&format!("{}/api/notifications", f.base)).set("Cookie", &anna).call().unwrap().into_json().unwrap();
+    assert_eq!(feed.unread, 1);
+    assert_eq!(status(a.post(&format!("{}/api/notifications/read", f.base)).set("Cookie", &anna).set("X-CSRF", &csrf).set("Content-Type", "application/json").send_string("{\"all\":true}")), 204);
+    let feed: rusty_server::notify::Feed = a.get(&format!("{}/api/notifications", f.base)).set("Cookie", &anna).call().unwrap().into_json().unwrap();
+    assert_eq!(feed.unread, 0);
+    // Une clé d'accès n'a pas d'espace compte.
+    let k = a.get(&format!("{}/key/{}", f.base, f.key)).call().unwrap();
+    let kc = k.header("set-cookie").unwrap().split(';').next().unwrap().to_string();
+    assert_eq!(status(a.get(&format!("{}/account", f.base)).set("Cookie", &kc).call()), 403);
+}
