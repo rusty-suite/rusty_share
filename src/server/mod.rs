@@ -4,6 +4,7 @@
 //! démarre et l'arrête. La configuration est partagée : un droit modifié dans
 //! l'application s'applique à la requête suivante, sans redémarrage.
 
+mod account;
 mod admin;
 mod api;
 mod control;

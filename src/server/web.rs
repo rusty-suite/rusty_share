@@ -58,6 +58,12 @@ pub struct AppState {
     pub licenses: Arc<crate::licenses::Broker>,
     /// Empreintes SHA-256 des bibliothèques ISO (calculées en arrière-plan).
     pub iso_sums: Arc<super::iso::Sums>,
+    /// Espace compte : profils (e-mail, image, double authentification, réglages) et
+    /// notifications (voir `account`).
+    pub profiles: RwLock<rusty_server::profile::Profiles>,
+    pub notes: Mutex<rusty_server::notify::Notifications>,
+    /// Connexions en attente du code de double authentification : jeton → (session, heure).
+    pub pending_logins: Mutex<HashMap<String, (Who, u64)>>,
 }
 
 impl AppState {
@@ -77,6 +83,9 @@ impl AppState {
             fingerprint: None,
             licenses: Default::default(),
             iso_sums: super::iso::Sums::new(&data_dir),
+            profiles: RwLock::new(rusty_server::profile::Profiles::load(&data_dir)),
+            notes: Mutex::new(rusty_server::notify::Notifications::load(&data_dir)),
+            pending_logins: Mutex::new(HashMap::new()),
         };
         st.purge_trash();
         st
@@ -111,6 +120,13 @@ pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(home))
         .route("/login", post(login))
+        .route("/login/code", post(super::account::login_code))
+        .route("/account", get(super::account::account_page).post(super::account::account_form))
+        .route("/account/avatar", post(super::account::avatar_upload))
+        .route("/account/avatar/{name}", get(super::account::avatar))
+        .route("/api/notifications", get(super::account::api_notifications))
+        .route("/api/notifications/read", post(super::account::api_notifications_read))
+        .route("/static/bell.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], rusty_server::notify::BELL_JS) }))
         .route("/logout", post(logout))
         .route("/key/{key}", get(key_login))
         // Chaque adresse existe avec et sans barre finale : un joker vide ne correspond
@@ -231,12 +247,16 @@ form.inline{{display:inline}}.top{{display:flex;justify-content:space-between;al
 pre.txt{{white-space:pre-wrap;word-break:break-word;background:#0F172A;border:1px solid #263042;border-radius:8px;padding:12px;overflow:auto}}
 .md{{line-height:1.6}}.md pre,.md code{{background:#0F172A;border-radius:4px;padding:2px 4px}}.md img{{max-width:100%}}.md table{{width:auto}}.md blockquote{{border-left:3px solid #3B4A63;margin:0;padding-left:12px;color:#A3AEBF}}
 img.pv,video.pv{{max-width:100%;max-height:75vh}}audio.pv{{width:100%}}iframe.pv{{width:100%;height:78vh;border:0;background:#fff}}
+{bell_css}
+.account-link{{display:inline-flex;align-items:center;gap:6px;color:#F1F5F9;text-decoration:none}}.avatar{{width:26px;height:26px;border-radius:999px;object-fit:cover;border:1px solid #3B4A63;vertical-align:middle}}.avatar.big{{width:72px;height:72px}}.qr{{display:inline-block;background:#fff;padding:8px;border-radius:8px;line-height:0}}.qr svg{{width:180px;height:180px}}
 {splash_css}
-</style></head><body{body_attrs}>{splash}<main>{body}</main></body></html>"#,
+</style>{bell_js}</head><body{body_attrs}>{splash}<main>{body}</main></body></html>"#,
         lang = esc(&st.texts.code().to_lowercase()),
         title = esc(title),
         body = body,
         splash_css = if splash.is_empty() { String::new() } else { splash_style() },
+        bell_css = rusty_server::notify::BELL_CSS,
+        bell_js = if body.contains("rs-bell") { "<script src=\"/static/bell.js\" defer></script>" } else { "" },
     ))
 }
 
@@ -301,6 +321,9 @@ async fn home(State(st): St, headers: HeaderMap) -> Response {
         admin.insert_str(0, &format!("<a href=\"/licenses\">{}</a> ", esc(&st.t("licenses.title"))));
     }
     let iso = iso_link(&st, &cfg);
+    if let Who::User { name, .. } = &w {
+        admin.insert_str(0, &super::account::bar_html(&st, name, &session));
+    }
     let body = format!(
         "<div class=\"top\"><div><h1>Rusty Share</h1><div class=\"muted\">{} {}</div></div><div>{admin}<form class=\"inline\" method=\"post\" action=\"/logout\"><input type=\"hidden\" name=\"csrf\" value=\"{}\"><button class=\"alt\">{}</button></form></div></div>\
          <div class=\"card\"><table>{rows}</table></div>{iso}<p class=\"muted\">{}</p>",
@@ -369,10 +392,19 @@ async fn login(State(st): St, ConnectInfo(addr): ConnectInfo<SocketAddr>, Form(f
         log::warn!("Connexion web refusée depuis {}", addr.ip());
         return (StatusCode::UNAUTHORIZED, login_page(&st, Some(&st.t("web.bad_login")))).into_response();
     };
+    // Double authentification active : la session attend le code (second pas).
+    if let Some(res) = super::account::second_step(&st, &w) {
+        return res;
+    }
     st.sessions.succeeded(addr.ip());
+    open_session(&st, w)
+}
+
+/// Ouvre la session et renvoie vers l'accueil (connexion réussie).
+pub(super) fn open_session(st: &AppState, w: Who) -> Response {
     let token = st.sessions.create(w);
     let mut res = Redirect::to("/").into_response();
-    res.headers_mut().insert(header::SET_COOKIE, set_cookie(&st, &token));
+    res.headers_mut().insert(header::SET_COOKIE, set_cookie(st, &token));
     res
 }
 
