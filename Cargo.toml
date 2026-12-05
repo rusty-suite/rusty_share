@@ -1,6 +1,6 @@
 [package]
 name = "rusty_share"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Rusty Share : serveur portable de partage de dossiers et de lecteurs sur le réseau local (web et WebDAV)"
