@@ -400,6 +400,17 @@ async fn admin_post(State(st): St, headers: HeaderMap, Form(form): Form<HashMap<
     match result {
         Ok(applied) => {
             log::info!("Administration web par {} : {}", w.display(), applied.audit);
+            // Compte touché : prévenu (cloche) ; compte supprimé : son espace compte aussi.
+            let get = |k: &str| form.get(k).map(String::as_str).unwrap_or("");
+            let (kind, action, id) = (get("kind"), get("action"), get("id").trim());
+            if kind == "account" && !id.is_empty() && id != w.display() {
+                match action {
+                    "save" => super::account::notify(&st, id, "admin", &st.t("notify.rights").replace("{who}", w.display()), "/"),
+                    "password" => super::account::notify(&st, id, "admin", &st.t("notify.password").replace("{who}", w.display()), "/account"),
+                    "remove" => super::account::account_removed(&st, id),
+                    _ => {}
+                }
+            }
             if let Some(key) = applied.new_key {
                 // La clé n'est montrée qu'une fois : seule son empreinte est conservée.
                 let body = format!(

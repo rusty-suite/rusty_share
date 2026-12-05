@@ -8,6 +8,15 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.9.0] - 2026-12-05
+
+### Modifié
+- Kit Rusty Suite v0.15.0.
+
+### Ajouté
+- **Cloche de notifications** dans la barre de l'accueil (pastille rouge, animation de 5 s, tout marquer lu, rouage des réglages, clic droit) : un administrateur change vos droits ou votre mot de passe.
+- **Espace compte** (standard des serveurs Rusty Suite) : page « Mon compte » depuis l'accueil (image de profil, e-mail, mot de passe — l'actuel est demandé —, **double authentification** par code temporaire avec code QR, réglages des notifications) ; connexion en deux étapes quand elle est active. Réservé aux comptes (pas aux clés d'accès).
+
 ## [0.8.0] - 2026-12-04
 
 ### Ajouté
