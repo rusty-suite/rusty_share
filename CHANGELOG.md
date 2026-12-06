@@ -8,6 +8,11 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.9.1] - 2026-12-06
+
+### Modifié
+- Mon compte : l'image de profil s'affiche en grand, se change par **glisser-déposer** ou par un bouton de la charte (la zone change d'aspect quand un fichier est glissé dessus) et se met à jour aussitôt. Cloche : panneau et menu « Tout marquer comme lu » n'apparaissent plus l'un sur l'autre (kit v0.15.1).
+
 ## [0.9.0] - 2026-12-05
 
 ### Modifié

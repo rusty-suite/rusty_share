@@ -427,6 +427,10 @@ err_password = "Das neue Passwort ist zu kurz."
 err_code = "Falscher oder abgelaufener Code."
 err_avatar = "Bild abgelehnt (PNG, JPEG oder WebP, höchstens 512 KB)."
 err_io = "Speichern nicht möglich."
+avatar_pick = "Bild wählen"
+avatar_hint = "oder hierher ziehen (PNG, JPEG oder WebP, höchstens 512 KB)"
+avatar_saved = "Bild aktualisiert"
+err_avatar_size = "Bild zu gross (höchstens 512 KB)."
 
 [bell]
 title = "Benachrichtigungen"

@@ -181,13 +181,13 @@ pub async fn account_page(State(st): St, headers: HeaderMap, Query(q): Query<Acc
     } else if !q.ok.is_empty() {
         body.push_str(&format!("<p class=\"muted\">{}</p>", esc(&st.t("account.saved"))));
     }
-    let img = if has_avatar { format!("<img class=\"avatar big\" src=\"/account/avatar/{}\" alt=\"\"> ", super::web::enc(&name)) } else { String::new() };
+    // Image de profil : zone du kit (image actuelle, bouton, glisser-déposer, envoi immédiat).
+    let avatar_texts = rusty_server::profile::AvatarTexts { pick: &st.t("account.avatar_pick"), hint: &st.t("account.avatar_hint"), ok: &st.t("account.avatar_saved"), err_type: &st.t("account.err_avatar"), err_size: &st.t("account.err_avatar_size") };
+    let zone = rusty_server::profile::avatar_drop_html("/account/avatar", &format!("/account/avatar/{}", super::web::enc(&name)), has_avatar, &c, &avatar_texts);
     let remove = if has_avatar { format!(" <form class=\"inline\" method=\"post\" action=\"/account\">{}<button class=\"alt\">{}</button></form>", hidden("avatar_remove"), esc(&st.t("account.avatar_remove"))) } else { String::new() };
     body.push_str(&format!(
-        "<div class=\"card\"><h2>{title}</h2><p>{img}<span class=\"muted\">{help}</span></p><form method=\"post\" action=\"/account/avatar\" enctype=\"multipart/form-data\" class=\"inline\"><input type=\"hidden\" name=\"csrf\" value=\"{c}\"><input type=\"file\" name=\"image\" accept=\"image/png,image/jpeg,image/webp\" required> <button>{save}</button></form>{remove}</div>",
+        "<div class=\"card\"><h2>{title}</h2>{zone}<p>{remove}</p></div><script src=\"/static/avatar.js\" defer></script>",
         title = esc(&st.t("account.avatar")),
-        help = esc(&st.t("account.avatar_help")),
-        save = esc(&st.t("account.save")),
     ));
     body.push_str(&format!(
         "<div class=\"card\"><h2>{title}</h2><form method=\"post\" action=\"/account\">{h}<input type=\"email\" name=\"email\" value=\"{v}\" maxlength=\"254\"> <button>{save}</button></form><p class=\"muted\">{help}</p></div>",

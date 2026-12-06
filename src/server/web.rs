@@ -127,6 +127,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/notifications", get(super::account::api_notifications))
         .route("/api/notifications/read", post(super::account::api_notifications_read))
         .route("/static/bell.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], rusty_server::notify::BELL_JS) }))
+        .route("/static/avatar.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], rusty_server::profile::AVATAR_JS) }))
         .route("/logout", post(logout))
         .route("/key/{key}", get(key_login))
         // Chaque adresse existe avec et sans barre finale : un joker vide ne correspond
@@ -255,7 +256,8 @@ img.pv,video.pv{{max-width:100%;max-height:75vh}}audio.pv{{width:100%}}iframe.pv
         title = esc(title),
         body = body,
         splash_css = if splash.is_empty() { String::new() } else { splash_style() },
-        bell_css = rusty_server::notify::BELL_CSS,
+        bell_css = format!("{}
+{}", rusty_server::notify::BELL_CSS, rusty_server::profile::AVATAR_CSS),
         bell_js = if body.contains("rs-bell") { "<script src=\"/static/bell.js\" defer></script>" } else { "" },
     ))
 }
