@@ -427,6 +427,10 @@ err_password = "The new password is too short."
 err_code = "Wrong or expired code."
 err_avatar = "Picture refused (PNG, JPEG or WebP, 512 KB at most)."
 err_io = "Could not save."
+avatar_pick = "Choose a picture"
+avatar_hint = "or drop it here (PNG, JPEG or WebP, 512 KB at most)"
+avatar_saved = "Picture updated"
+err_avatar_size = "Picture too large (512 KB at most)."
 
 [bell]
 title = "Notifications"
