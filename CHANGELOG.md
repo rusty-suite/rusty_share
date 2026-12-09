@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.10.0] - 2026-12-09
+
 ### Ajouté
 - Démarrage réseau (PXE) : **ports occupés par un autre programme** (UDP 67, 69, 4011, port HTTP du menu) affichés avec le **nom du service Windows** (par exemple « Partage de connexion Internet (ICS) ») ou du programme, et bouton **« Arrêter le service »** / « Fermer le programme » (confirmation, droits d'administration demandés par Windows, puis redémarrage du PXE). Les effets connus sont annoncés avant (ICS : réseau de WSL, Hyper-V et du point d'accès mobile).
 
