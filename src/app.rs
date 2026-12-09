@@ -91,6 +91,8 @@ pub struct App {
     pub server: Option<Server>,
     /// Démarrage réseau (PXE), séparé du serveur de partage.
     pub pxe: Option<crate::server::pxe::Pxe>,
+    /// Ports du PXE tenus par d'autres programmes (onglet PXE, voir `ui::pxe_ports`).
+    pub pxe_ports: crate::ui::pxe_ports::PortsUi,
     pub server_error: Option<String>,
     pub logo: Logo,
     pub toasts: ui_kit::Toasts,
@@ -151,6 +153,7 @@ impl App {
             config: Arc::new(RwLock::new(config)),
             server: None,
             pxe: None,
+            pxe_ports: Default::default(),
             server_error: None,
             logo,
             toasts: ui_kit::Toasts::default(),
@@ -690,6 +693,7 @@ impl eframe::App for App {
         });
 
         self.kit_windows(ctx);
+        crate::ui::pxe_ports::dialog(self, ctx);
         self.toasts.show(ctx);
         self.zones.end_frame(ctx);
     }
