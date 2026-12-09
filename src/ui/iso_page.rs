@@ -106,6 +106,8 @@ fn pxe_section(app: &mut App, ui: &mut egui::Ui) {
             }
         });
     });
+    // Ports occupés par d'autres programmes : lesquels, et les arrêter.
+    super::pxe_ports::section(app, ui);
     // Réglages (appliqués au prochain démarrage du service).
     let mut s = app.cfg().iso.pxe.clone();
     let mut changed = false;
