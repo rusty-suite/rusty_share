@@ -397,6 +397,10 @@ main_card = "Scheda principale"
 limits = "Linux (Ubuntu, Debian Live, Fedora, Arch, SystemRescue): kernel letto dall'ISO. Altre immagini: ISO intera. Il server DHCP della rete resta (qui non si assegnano indirizzi). Il Secure Boot deve essere disattivato sui computer che si avviano. Firewall: consentire le porte UDP 67, 69, 4011 e la porta HTTP."
 
 [service]
+start_with_pc = "Avviare con il computer"
+start_with_pc_help = "Rusty Share funziona come servizio: si avvia con il computer, anche senza nessuno connesso, e si riavvia da solo dopo un guasto. Attivare o disattivare richiede i diritti di amministratore."
+startup_asked = "Avvio con il computer"
+startup_asked_text = "Consentite la richiesta dei diritti di amministratore: il server si avvierà con il computer. Potete disattivarlo nelle Impostazioni."
 title = "Modalità servizio"
 help = "Il server funziona senza questa finestra, si avvia con il computer e si riavvia da solo dopo un guasto. Installare, riavviare o rimuovere richiede i diritti di amministratore."
 unknown = "Lettura dello stato…"

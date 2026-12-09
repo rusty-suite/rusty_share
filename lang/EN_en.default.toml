@@ -397,6 +397,10 @@ main_card = "Main card"
 limits = "Linux (Ubuntu, Debian Live, Fedora, Arch, SystemRescue): kernel read from the ISO. Other images: whole ISO. The network's DHCP server stays in place (no address is given here). Secure Boot must be off on the computers that boot. Firewall: allow UDP ports 67, 69, 4011 and the HTTP port."
 
 [service]
+start_with_pc = "Start with the computer"
+start_with_pc_help = "Rusty Share runs as a service: it starts with the computer, even without anyone logged in, and restarts by itself after a failure. Turning it on or off asks for administrator rights."
+startup_asked = "Starting with the computer"
+startup_asked_text = "Allow the administrator rights request: the server will start with the computer. You can turn it off in Settings."
 title = "Service mode"
 help = "The server runs without this window, starts with the computer and restarts by itself after a failure. Installing, restarting or removing asks for administrator rights."
 unknown = "Reading the state…"
