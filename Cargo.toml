@@ -19,10 +19,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 eframe = { version = "0.31", features = ["default"] }
 egui = "0.31"
 # Charte Rusty Suite : thème, composants, logo, langues, mise à jour (version épinglée)
-rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.15.1" }
-rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.15.1" }
+rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.22.0" }
+rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.22.0" }
 # Socle serveur commun aux vues web de la suite (animation d'ouverture…)
-rusty_server = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.15.1" }
+rusty_server = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.22.0" }
 rfd = "0.15"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }

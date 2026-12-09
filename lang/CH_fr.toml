@@ -397,6 +397,10 @@ main_card = "Carte principale"
 limits = "Linux (Ubuntu, Debian Live, Fedora, Arch, SystemRescue) : noyau lu dans l'ISO. Autres images : ISO entière. Le serveur DHCP du réseau reste en place (aucune adresse attribuée ici). Le démarrage sécurisé (Secure Boot) doit être désactivé sur les ordinateurs qui démarrent. Pare-feu : autoriser les ports UDP 67, 69, 4011 et le port HTTP."
 
 [service]
+start_with_pc = "Démarrer avec l'ordinateur"
+start_with_pc_help = "Rusty Share tourne en service : il démarre avec l'ordinateur, même sans session ouverte, et redémarre seul après une panne. Activer ou désactiver demande les droits d'administration."
+startup_asked = "Démarrage avec l'ordinateur"
+startup_asked_text = "Autorisez la demande de droits d'administration : le serveur démarrera avec l'ordinateur. Vous pouvez le désactiver dans les Paramètres."
 title = "Mode service"
 help = "Le serveur tourne sans cette fenêtre, démarre avec l'ordinateur et redémarre seul après une panne. Installer, redémarrer ou retirer demande les droits d'administration."
 unknown = "Lecture de l'état…"

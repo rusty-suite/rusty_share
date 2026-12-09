@@ -16,6 +16,13 @@ pub fn run(work_dir: PathBuf) -> Result<(), String> {
     let server = crate::server::Server::start_with(cfg, work_dir.clone(), lang, None)?;
     let urls = server.info.urls.clone();
     log::info!("Partage démarré en service : {}", urls.join(", "));
+    // Mises à jour sans fenêtre pour les proposer : installées seules, puis le système
+    // relance le service sur la nouvelle version (réglage « Rechercher les mises à jour »).
+    rusty_core::update::mark_healthy_later(work_dir.clone());
+    let settings_dir = work_dir.clone();
+    rusty_core::update::spawn_service_updates(work_dir.clone(), crate::app::APP_ID, crate::app::APP_ID, crate::app::VERSION, crate::app::user_agent(), move || {
+        rusty_core::settings::load::<crate::app::Settings>(&settings_dir).common.check_updates
+    });
     rusty_server::service::start_heartbeat(work_dir, urls);
     // Le serveur vit dans ses propres fils : celui-ci attend sans rien consommer.
     let _keep = server;

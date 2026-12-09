@@ -199,17 +199,7 @@ fn service_section(app: &mut App, ui: &mut egui::Ui) -> bool {
         app.service = Service::current(crate::app::APP_ID, crate::app::APP_NAME, &app.work_dir).map(Controller::new);
     }
     let Some(ctrl) = app.service.as_mut() else { return false };
-    if let Some((action, result)) = ctrl.tick() {
-        let key = match action {
-            Action::Install => "service.installed",
-            Action::Restart => "service.restarted",
-            Action::Uninstall => "service.removed",
-        };
-        match result {
-            Ok(()) => app.toasts.push(Tone::Success, lang.t(key), String::new()),
-            Err(e) => app.toasts.push(Tone::Error, lang.t("service.failed"), e),
-        };
-    }
+    // État et fin des actions : relevés à chaque image par `App::service_tick`.
     ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
     let view = match ctrl.state() {
         None => ServiceView::Unknown,
