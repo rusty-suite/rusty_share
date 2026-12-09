@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.11.0] - 2026-12-09
+
 ### Ajouté
 - **Démarrer avec l'ordinateur** (Paramètres) : le serveur tourne en service (Windows : tâche au démarrage ; Linux : systemd), même sans session ouverte. **Activé par défaut** : au premier lancement du programme installé, le service est installé une fois (la demande de droits d'administration s'affiche ; refusée, le réglage reste désactivé et se change dans les Paramètres).
 - **Mises à jour en service** : le serveur sans fenêtre vérifie les mises à jour une minute après le démarrage puis toutes les 6 heures, les installe (empreinte et signature vérifiées) et redémarre sur la nouvelle version (réglage « Rechercher les mises à jour »).
