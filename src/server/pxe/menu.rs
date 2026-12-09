@@ -70,7 +70,15 @@ pub fn menu_script(base: &str, images: &[IsoFile], title: &str, local_disk: &str
     }
     s.push_str(&format!("item --gap --\nitem exit {}\n", safe_label(local_disk)));
     s.push_str("choose --default exit --timeout 60000 target || goto exit\n");
-    s.push_str(&format!("iseq ${{target}} exit && goto exit || chain {base}/pxe/boot/${{target}}.ipxe || goto start\n"));
+    s.push_str(&format!("iseq ${{target}} exit && goto exit || chain {base}/pxe/boot/${{target}}.ipxe || goto failed\n"));
+    // Échec du démarrage (noyau, initrd, image) : le message d'iPXE et son code restent à
+    // l'écran au lieu de revenir aussitôt au menu (texte ASCII : la police d'iPXE n'a pas
+    // les accents).
+    s.push_str(":failed\necho\n");
+    s.push_str("echo Echec du demarrage de cette image (erreur ${errno}) : https://ipxe.org/err/${errno}\n");
+    s.push_str("echo Le journal de Rusty Share indique la cause cote serveur.\n");
+    s.push_str("prompt --timeout 120000 Appuyez sur une touche pour revenir au menu... ||\n");
+    s.push_str("goto start\n");
     s.push_str(":exit\nexit\n");
     s
 }
@@ -125,7 +133,9 @@ mod tests {
         let m = menu_script("http://10.0.0.2:8069", &[f], "Rusty Share", "Démarrer sur le disque");
         assert!(m.starts_with("#!ipxe\n"));
         assert!(m.contains(&format!("item i{} ubuntu.iso (Linux)\n", image_id("Linux/ubuntu.iso"))));
-        assert!(m.contains("chain http://10.0.0.2:8069/pxe/boot/${target}.ipxe"));
+        assert!(m.contains("chain http://10.0.0.2:8069/pxe/boot/${target}.ipxe || goto failed"));
+        // Un échec reste à l'écran avec son code, puis retour au menu.
+        assert!(m.contains(":failed\n") && m.contains("${errno}") && m.contains("prompt --timeout"));
         assert!(m.contains("item exit Démarrer sur le disque\n"));
     }
 }

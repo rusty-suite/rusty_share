@@ -204,10 +204,12 @@ fn router(state: Arc<Http>) -> Router {
 /// Images de la bibliothèque, ou refus si l'appelant n'est pas sur le réseau local.
 fn images(st: &Http, addr: SocketAddr) -> Result<(PathBuf, Vec<crate::server::iso::IsoFile>), Response> {
     if !crate::server::web::is_local(addr.ip()) {
+        log::warn!("PXE : demande refusée de {addr} (hors du réseau local)");
         return Err(StatusCode::FORBIDDEN.into_response());
     }
     let root = st.cfg.read().map(|c| c.iso.root.clone()).unwrap_or_default();
     if !root.is_dir() {
+        log::warn!("PXE : dossier des images introuvable");
         return Err(StatusCode::NOT_FOUND.into_response());
     }
     let files = crate::server::iso::scan(&root);
@@ -236,7 +238,10 @@ async fn boot_page(State(st): State<Arc<Http>>, ConnectInfo(addr): ConnectInfo<S
         Err(r) => return r,
     };
     let id = name.trim_start_matches('i').trim_end_matches(".ipxe");
-    let Some(f) = find(&files, id) else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(f) = find(&files, id) else {
+        log::warn!("PXE : image {id} introuvable (bibliothèque changée ?) pour {addr}");
+        return StatusCode::NOT_FOUND.into_response();
+    };
     let (file_base, iso_url) = (format!("{}/pxe/f/{id}/", st.base), format!("{}/pxe/iso/{id}", st.base));
     let path = f.path.clone();
     let boot = tokio::task::spawn_blocking(move || iso9660::Iso::open(&path).map(|mut iso| menu::detect(&mut iso, &file_base, &iso_url)).unwrap_or(menu::Boot::Sanboot)).await.unwrap_or(menu::Boot::Sanboot);
@@ -249,7 +254,11 @@ async fn iso_page(State(st): State<Arc<Http>>, ConnectInfo(addr): ConnectInfo<So
         Ok(x) => x,
         Err(r) => return r,
     };
-    let Some(f) = find(&files, &id) else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(f) = find(&files, &id) else {
+        log::warn!("PXE : image {id} introuvable pour {addr}");
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    log::info!("PXE : envoi de l'ISO {} à {addr}{}", f.rel, range_text(&headers));
     serve_slice(&f.path, 0, f.size, &headers).await
 }
 
@@ -263,9 +272,20 @@ async fn file_page(State(st): State<Arc<Http>>, ConnectInfo(addr): ConnectInfo<S
     let inner = path.clone();
     let extent = tokio::task::spawn_blocking(move || iso9660::Iso::open(&iso_path).ok().and_then(|mut iso| iso.find(&inner))).await.ok().flatten();
     match extent {
-        Some(e) => serve_slice(&f.path, e.offset, e.len, &headers).await,
-        None => StatusCode::NOT_FOUND.into_response(),
+        Some(e) => {
+            log::info!("PXE : envoi de {path} ({} octets) depuis {} à {addr}{}", e.len, f.rel, range_text(&headers));
+            serve_slice(&f.path, e.offset, e.len, &headers).await
+        }
+        None => {
+            log::warn!("PXE : {path} introuvable dans {} (demandé par {addr})", f.rel);
+            StatusCode::NOT_FOUND.into_response()
+        }
     }
+}
+
+/// « (bytes=a-b) » pour une reprise, rien sinon (journal).
+fn range_text(headers: &HeaderMap) -> String {
+    headers.get(header::RANGE).and_then(|v| v.to_str().ok()).map(|r| format!(" ({r})")).unwrap_or_default()
 }
 
 /// Envoie la portion `[base, base + len)` d'un fichier, avec reprise (`Range`).

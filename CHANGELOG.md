@@ -8,6 +8,11 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.10.1] - 2026-12-09
+
+### Corrigé
+- Démarrage réseau (PXE) : choisir une image qui ne démarre pas revenait aussitôt à la liste sans rien dire. L'erreur d'iPXE et son code restent maintenant à l'écran (une touche pour revenir au menu), et le journal de Rusty Share note chaque demande du poste qui démarre (script, noyau, ISO) et chaque refus, pour trouver la cause.
+
 ## [0.10.0] - 2026-12-09
 
 ### Ajouté
