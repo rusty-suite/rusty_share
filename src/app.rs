@@ -468,7 +468,12 @@ impl App {
         if let Some(status) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.update_rx = None;
             match status {
-                UpdateStatus::Available(r) => self.update = Some(r),
+                // Trouvée au démarrage : la fenêtre de mise à jour s'ouvre (le badge seul
+                // passait inaperçu).
+                UpdateStatus::Available(r) => {
+                    self.update = Some(r);
+                    self.show_update = true;
+                }
                 UpdateStatus::RateLimited => {
                     self.toasts.push(Tone::Warning, self.lang.t("kit.update_rate_limited"), String::new());
                 }
