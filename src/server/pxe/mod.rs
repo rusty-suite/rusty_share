@@ -77,7 +77,7 @@ impl Pxe {
                     let listener = match tokio::net::TcpListener::bind(http_addr).await {
                         Ok(l) => l,
                         Err(e) => {
-                            let who = if e.kind() == std::io::ErrorKind::AddrInUse { crate::server::pxe::ports::owner(http_port) } else { None };
+                            let who = if e.kind() == std::io::ErrorKind::AddrInUse { crate::server::pxe::ports::owner_text(ports::Proto::Tcp, http_port) } else { None };
                             let text = match who {
                                 Some(w) => format!("HTTP ({http_port}) : port déjà utilisé par {w} — changez le port HTTP du PXE"),
                                 None => format!("{http_addr} : {e}"),
