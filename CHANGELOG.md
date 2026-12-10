@@ -8,6 +8,17 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- Démarrage réseau (PXE) sous Linux : **service système dédié**, installé au premier « Lancer le PXE » (une seule demande de droits). Il ouvre les ports réservés UDP 67 (DHCP PXE), 69 (TFTP) et 4011, et ouvre ces ports et le port HTTP dans le pare-feu (ufw ou firewalld). Le service continue après la fermeture de la fenêtre et redémarre avec l'ordinateur si « Démarrer automatiquement » est activé. Il se retire dans les options, ce qui referme les ports.
+- Windows : les règles du pare-feu du PXE (UDP 67, 69, 4011 et TCP du port HTTP, tous profils réseau) sont créées au lancement si elles manquent ; une règle de blocage laissée par l'invite de Windows est retirée.
+
+### Modifié
+- Onglet PXE simplifié : un seul bouton « Lancer le PXE », qui prépare tout ce qu'il faut ; le démarrage automatique, le port HTTP, la carte réseau et le service système sont rangés dans « Options ».
+
+### Corrigé
+- Linux : le DHCP PXE et le TFTP ne démarraient pas (ports réservés inaccessibles sans droits), et les ports n'étaient pas ouverts dans le pare-feu.
+- Réponses DHCP PXE envoyées sur la carte choisie (et non sur celle de la route par défaut) quand le poste a plusieurs cartes réseau (Windows et Linux).
+
 ## [0.11.0] - 2026-12-09
 
 ### Ajouté

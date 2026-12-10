@@ -6,6 +6,8 @@
 //! qu'il héberge), `sc GetDisplayName` (nom lisible du service), sans fenêtre. Arrêter un
 //! service ou fermer un programme passe par la demande de droits d'administration de
 //! Windows (UAC). Ailleurs : non disponible (les noms demandent les droits administrateur).
+// Hors Windows, la lecture de netstat/tasklist ne sert qu'aux tests.
+#![cfg_attr(not(windows), allow(dead_code))]
 
 /// Protocole d'un port.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
