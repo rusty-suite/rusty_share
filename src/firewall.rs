@@ -13,6 +13,11 @@
 //! contrairement à `netsh`). La suppression demande les droits administrateur : plutôt
 //! que de relancer toute l'application, une petite commande élevée est lancée (fenêtre
 //! UAC), ce qui garde le serveur et l'interface intacts.
+//!
+//! Démarrage réseau (PXE) : deux règles entrantes nommées [`PXE_RULE_PREFIX`]… sont créées
+//! au premier lancement du PXE (UDP 67, 69, 4011 et TCP du port HTTP), liées elles aussi à
+//! l'exécutable : l'invite automatique de Windows ne couvre souvent que les réseaux privés,
+//! et un poste qui démarre par le réseau doit joindre ces ports quel que soit le profil.
 // Hors Windows, les fonctions PowerShell ne servent qu'aux tests : sans cette
 // autorisation, rustc 1.94 plante en émettant l'avertissement « code inutilisé ».
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -73,6 +78,38 @@ pub fn remove_script(exe: &str) -> String {
     format!("{} | Remove-NetFirewallRule", filter_script(exe))
 }
 
+/// Début du nom des règles du démarrage réseau.
+pub const PXE_RULE_PREFIX: &str = "Rusty Share PXE";
+
+/// Noms des deux règles du PXE : ports UDP fixes, port HTTP (réglable, dans le nom pour
+/// qu'un changement de port recrée la règle).
+pub fn pxe_rule_names(http_port: u16) -> [String; 2] {
+    [format!("{PXE_RULE_PREFIX} (UDP 67, 69, 4011)"), format!("{PXE_RULE_PREFIX} (TCP {http_port})")]
+}
+
+/// Les règles du PXE pour ce port existent, actives, entrantes et autorisantes.
+pub fn pxe_ready(rules: &[FirewallRule], http_port: u16) -> bool {
+    pxe_rule_names(http_port).iter().all(|n| rules.iter().any(|r| &r.display == n && r.enabled && r.direction == "Inbound" && r.action == "Allow"))
+}
+
+/// Script (élevé) qui remplace les règles du PXE de cet exécutable par les deux règles du
+/// port `http_port`, sur tous les profils réseau. Les règles entrantes **de blocage** de cet
+/// exécutable (invite de Windows refusée) sont retirées aussi : un blocage l'emporte toujours
+/// sur une autorisation.
+pub fn pxe_add_script(exe: &str, http_port: u16) -> String {
+    let [udp, tcp] = pxe_rule_names(http_port);
+    let prefix = ps_quote(&format!("{PXE_RULE_PREFIX}*"));
+    let add = |name: &str, proto: &str, ports: &str| {
+        format!("New-NetFirewallRule -DisplayName {} -Direction Inbound -Action Allow -Protocol {proto} -LocalPort {ports} -Program $p -Profile Any | Out-Null", ps_quote(name))
+    };
+    format!(
+        "{} | Where-Object {{ $_.DisplayName -like {prefix} -or ($_.Direction -eq 'Inbound' -and $_.Action -eq 'Block') }} | Remove-NetFirewallRule; {}; {}",
+        filter_script(exe),
+        add(&udp, "UDP", "67,69,4011"),
+        add(&tcp, "TCP", &http_port.to_string())
+    )
+}
+
 /// Lit la sortie du script de détection.
 pub fn parse_rules(output: &str) -> Vec<FirewallRule> {
     output
@@ -125,18 +162,33 @@ mod sys {
         Ok(parse_rules(&String::from_utf8_lossy(&out.stdout)))
     }
 
-    pub fn remove(exe: &Path) -> RemoveOutcome {
-        let script = remove_script(&plain_path(exe));
-        let status = if is_elevated() {
-            powershell().args(["-EncodedCommand", &encode_command(&script)]).status()
+    /// Exécute `script` avec les droits administrateur (fenêtre UAC si besoin).
+    fn run_admin(script: &str) -> std::io::Result<std::process::ExitStatus> {
+        if is_elevated() {
+            powershell().args(["-EncodedCommand", &encode_command(script)]).status()
         } else {
             // Une seule commande est élevée (fenêtre UAC), le script lui est transmis encodé.
             let wrapper = format!(
                 "$p = Start-Process powershell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','{}'; exit $p.ExitCode",
-                encode_command(&script)
+                encode_command(script)
             );
             powershell().args(["-EncodedCommand", &encode_command(&wrapper)]).status()
-        };
+        }
+    }
+
+    pub fn ensure_pxe(exe: &Path, http_port: u16) -> Result<bool, String> {
+        if detect(exe).is_ok_and(|r| pxe_ready(&r, http_port)) {
+            return Ok(false);
+        }
+        match run_admin(&pxe_add_script(&plain_path(exe), http_port)) {
+            Ok(s) if s.success() && detect(exe).is_ok_and(|r| pxe_ready(&r, http_port)) => Ok(true),
+            Ok(_) => Err("règles non créées (droits refusés ?)".into()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    pub fn remove(exe: &Path) -> RemoveOutcome {
+        let status = run_admin(&remove_script(&plain_path(exe)));
         match status {
             // Refus de l'UAC : Start-Process échoue, PowerShell sort en erreur.
             Ok(s) if !s.success() => RemoveOutcome::Denied,
@@ -163,6 +215,15 @@ mod sys {
     pub fn remove(_exe: &Path) -> RemoveOutcome {
         RemoveOutcome::Removed
     }
+    pub fn ensure_pxe(_exe: &Path, _http_port: u16) -> Result<bool, String> {
+        Ok(false)
+    }
+}
+
+/// Crée les règles du PXE si elles manquent (fenêtre UAC) ; `Ok(true)` si elles viennent
+/// d'être créées. Hors Windows : rien (voir `server::pxe::host`).
+pub fn ensure_pxe(exe: &Path, http_port: u16) -> Result<bool, String> {
+    sys::ensure_pxe(exe, http_port)
 }
 
 /// Règles du pare-feu liées à cet exécutable (vide si aucune).
@@ -190,6 +251,18 @@ mod tests {
         assert_eq!(rules[0], FirewallRule { name: "{AB-1}".into(), display: "rusty_share.exe".into(), direction: "Inbound".into(), action: "Allow".into(), enabled: true });
         assert!(!rules[1].enabled && rules[1].action == "Block");
         assert!(parse_rules("").is_empty());
+    }
+
+    #[test]
+    fn pxe_rules_are_checked_and_created_for_this_program_only() {
+        let rule = |display: &str, action: &str| FirewallRule { name: "x".into(), display: display.into(), direction: "Inbound".into(), action: action.into(), enabled: true };
+        let [udp, tcp] = pxe_rule_names(8069);
+        assert!(pxe_ready(&[rule(&udp, "Allow"), rule(&tcp, "Allow")], 8069));
+        assert!(!pxe_ready(&[rule(&udp, "Allow"), rule(&tcp, "Allow")], 8070), "port changé : règle à recréer");
+        assert!(!pxe_ready(&[rule(&udp, "Allow")], 8069));
+        let s = pxe_add_script(r"C:\o'k\rusty_share.exe", 8069);
+        assert!(s.starts_with(r"$p = 'C:\o''k\rusty_share.exe';"), "{s}");
+        assert!(s.contains("-Protocol UDP -LocalPort 67,69,4011 -Program $p -Profile Any") && s.contains("-Protocol TCP -LocalPort 8069 -Program $p"), "{s}");
     }
 
     #[test]

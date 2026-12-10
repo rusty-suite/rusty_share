@@ -5,12 +5,14 @@
 //! - [`tftp`] : premier programme de démarrage (iPXE intégré), port 69 ;
 //! - HTTP en clair (port réglable) : menu iPXE, scripts de démarrage, images et fichiers
 //!   dans les images — **réseau local seulement**, lecture seule ;
-//! - [`menu`] : menu et reconnaissance des distributions ; [`iso9660`] : lecture des ISO.
+//! - [`menu`] : menu et reconnaissance des distributions ; [`iso9660`] : lecture des ISO ;
+//! - [`host`] : sous Linux, service système qui fait tourner le tout (ports réservés).
 //!
 //! En clair car un poste qui démarre ne connaît pas le certificat du serveur ; rien d'autre
 //! que la bibliothèque n'est servi par ce chemin.
 
 pub mod dhcp;
+pub mod host;
 pub mod iso9660;
 pub mod menu;
 pub mod ports;
@@ -34,7 +36,7 @@ const IPXE_EFI: &[u8] = include_bytes!("../../../assets/ipxe/ipxe.efi");
 const SNPONLY: &[u8] = include_bytes!("../../../assets/ipxe/snponly.efi");
 
 /// État des trois parties du service, à montrer dans l'application.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PxeStatus {
     pub address: Ipv4Addr,
     /// Adresse du menu iPXE.
@@ -53,6 +55,26 @@ pub struct Pxe {
 struct Http {
     cfg: Arc<RwLock<Config>>,
     base: String,
+}
+
+/// Adresse IPv4 de la carte choisie (vide : carte principale) ; `Err` : clé de langue.
+pub fn pick_address(cfg: &Config) -> Result<Ipv4Addr, &'static str> {
+    if !cfg.iso.root.is_dir() {
+        return Err("iso.no_root");
+    }
+    let ips = if cfg.iso.pxe.interface.is_empty() { crate::server::local_ips() } else { crate::server::card_ips(&cfg.iso.pxe.interface).unwrap_or_default() };
+    ips.into_iter()
+        .find_map(|ip| match ip {
+            std::net::IpAddr::V4(v4) => Some(v4),
+            _ => None,
+        })
+        .ok_or("pxe.no_address")
+}
+
+/// Nom système de la carte qui porte `address`.
+#[cfg_attr(windows, allow(dead_code))]
+fn interface_of(address: Ipv4Addr) -> Option<String> {
+    netdev::get_interfaces().into_iter().find(|i| i.ipv4.iter().any(|n| n.addr() == address)).map(|i| i.name)
 }
 
 impl Pxe {
@@ -126,7 +148,6 @@ impl Pxe {
     }
 }
 
-/// ProxyDHCP sur les ports 67 (diffusion) et 4011.
 /// Message d'un port impossible à ouvrir, avec le programme qui le tient s'il est connu.
 fn busy_text(part: &str, port: u16, e: &std::io::Error) -> String {
     match (e.kind(), ports::owner(port)) {
@@ -135,23 +156,44 @@ fn busy_text(part: &str, port: u16, e: &std::io::Error) -> String {
     }
 }
 
-/// Port 67 : d'abord sur toutes les cartes ; s'il est déjà pris (souvent par le partage de
-/// connexion, Hyper-V ou VMware sur leurs cartes virtuelles), sous Windows, seulement sur
-/// la carte choisie — Windows y remet aussi les demandes diffusées.
+/// Port 67 (demandes diffusées par les postes qui démarrent), écoute **liée à la carte
+/// choisie** pour que la réponse, diffusée elle aussi, reparte sur ce réseau-là et non sur
+/// celui de la route par défaut :
+/// - Windows : socket sur l'adresse de la carte (Windows y remet les demandes diffusées) ;
+///   à défaut, toutes les cartes ;
+/// - Linux : toutes les adresses mais rattaché à la carte (`SO_BINDTODEVICE`, droit
+///   `CAP_NET_RAW` du service, voir [`host`]) ; `SO_REUSEADDR` pour cohabiter avec un
+///   serveur DHCP limité à d'autres cartes (machines virtuelles).
+#[cfg(windows)]
 async fn bind_discover(address: Ipv4Addr) -> Result<tokio::net::UdpSocket, String> {
-    match tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 67)).await {
+    match tokio::net::UdpSocket::bind((address, 67)).await {
         Ok(s) => Ok(s),
-        Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::AddrInUse => match tokio::net::UdpSocket::bind((address, 67)).await {
-            Ok(s) => {
-                log::info!("PXE : port 67 déjà pris ailleurs, écoute sur {address} seulement");
-                Ok(s)
-            }
-            Err(e2) => Err(busy_text("DHCP", 67, &e2)),
-        },
-        Err(e) => Err(busy_text("DHCP", 67, &e)),
+        Err(e) => {
+            log::info!("PXE : port 67 indisponible sur {address} ({e}), écoute sur toutes les cartes");
+            tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 67)).await.map_err(|e2| busy_text("DHCP", 67, &e2))
+        }
     }
 }
 
+#[cfg(not(windows))]
+async fn bind_discover(address: Ipv4Addr) -> Result<tokio::net::UdpSocket, String> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let sock = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP)).map_err(|e| busy_text("DHCP", 67, &e))?;
+    let _ = sock.set_reuse_address(true);
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    if let Some(dev) = interface_of(address) {
+        if let Err(e) = sock.bind_device(Some(dev.as_bytes())) {
+            log::info!("PXE : écoute non rattachée à {dev} ({e}) : réponses par la route par défaut");
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let _ = interface_of(address);
+    sock.bind(&std::net::SocketAddr::from((Ipv4Addr::UNSPECIFIED, 67)).into()).map_err(|e| busy_text("DHCP", 67, &e))?;
+    sock.set_nonblocking(true).map_err(|e| e.to_string())?;
+    tokio::net::UdpSocket::from_std(sock.into()).map_err(|e| e.to_string())
+}
+
+/// ProxyDHCP sur les ports 67 (diffusion) et 4011.
 async fn start_dhcp(address: Ipv4Addr, menu: String) -> Result<(), String> {
     let discover = bind_discover(address).await?;
     discover.set_broadcast(true).map_err(|e| e.to_string())?;
