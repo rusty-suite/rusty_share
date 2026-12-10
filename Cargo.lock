@@ -3812,7 +3812,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_share"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "ammonia",
  "argon2",
@@ -3846,6 +3846,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "socket2 0.6.5",
  "tempfile",
  "tokio",
  "tokio-rustls",

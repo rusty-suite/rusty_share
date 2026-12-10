@@ -27,6 +27,15 @@ use rusty_core::{instance, journal, settings, update};
 fn main() -> eframe::Result<()> {
     // Mode service : serveur sans fenêtre, dossier de données imposé par le service.
     let raw: Vec<String> = std::env::args().skip(1).collect();
+    // Service système du démarrage réseau (Linux, voir `server::pxe::host`).
+    if let Some(data) = server::pxe::host::serve_args(&raw) {
+        journal::init(app::APP_ID, app::VERSION, &data);
+        if let Err(e) = server::pxe::host::run(data) {
+            log::error!("PXE en service : démarrage impossible : {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if let Some(data) = rusty_server::service::serve_args(&raw) {
         let work_dir = data.unwrap_or_else(|| rusty_core::paths::data_dir(app::APP_ID));
         let _ = std::fs::create_dir_all(&work_dir);

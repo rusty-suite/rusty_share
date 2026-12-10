@@ -96,6 +96,8 @@ pub struct App {
     pub pxe: Option<crate::server::pxe::Pxe>,
     /// Ports du PXE tenus par d'autres programmes (onglet PXE, voir `ui::pxe_ports`).
     pub pxe_ports: crate::ui::pxe_ports::PortsUi,
+    /// Préparation du PXE en cours (droits d'administration) et son résultat.
+    pub pxe_task: Option<(PxeTask, Receiver<Result<bool, String>>)>,
     pub server_error: Option<String>,
     pub logo: Logo,
     pub toasts: ui_kit::Toasts,
@@ -157,6 +159,7 @@ impl App {
             server: None,
             pxe: None,
             pxe_ports: Default::default(),
+            pxe_task: None,
             server_error: None,
             logo,
             toasts: ui_kit::Toasts::default(),
@@ -203,28 +206,46 @@ impl App {
         app
     }
 
-    /// Démarre le démarrage réseau (PXE) sur l'adresse de la carte choisie.
+    /// Lance le PXE et tout ce qu'il lui faut, en un clic :
+    /// - Linux : service système (installé une fois, avec les ports du pare-feu, voir
+    ///   `server::pxe::host`), puis demande de démarrage ;
+    /// - ailleurs : PXE dans ce programme, et règles du pare-feu Windows créées si elles
+    ///   manquent (fenêtre UAC une seule fois).
     pub fn start_pxe(&mut self) {
-        if self.pxe.is_some() {
+        if self.pxe_active() {
             return;
         }
         let cfg = self.cfg();
-        if !cfg.iso.root.is_dir() {
-            self.toasts.push(Tone::Error, self.lang.t("pxe.error"), self.lang.t("iso.no_root"));
+        let port = cfg.iso.pxe.http_port;
+        let address = match crate::server::pxe::pick_address(&cfg) {
+            Ok(a) => a,
+            Err(key) => {
+                self.toasts.push(Tone::Error, self.lang.t("pxe.error"), self.lang.t(key));
+                return;
+            }
+        };
+        if PXE_HOST {
+            use crate::server::pxe::host;
+            if host::ready(&self.work_dir, port) {
+                if let Err(e) = host::want(&self.work_dir, true) {
+                    self.toasts.push(Tone::Error, self.lang.t("pxe.error"), e.to_string());
+                }
+            } else {
+                self.toasts.push(Tone::Info, self.lang.t("pxe.preparing"), self.lang.t("pxe.preparing_text"));
+                let dir = self.work_dir.clone();
+                self.spawn_pxe_task(PxeTask::Prepare, move || host::install(&dir, port).and_then(|()| host::want(&dir, true).map_err(|e| e.to_string())).map(|()| true));
+            }
             return;
         }
-        let ips = if cfg.iso.pxe.interface.is_empty() { crate::server::local_ips() } else { crate::server::card_ips(&cfg.iso.pxe.interface).unwrap_or_default() };
-        let Some(address) = ips.into_iter().find_map(|ip| match ip {
-            std::net::IpAddr::V4(v4) => Some(v4),
-            _ => None,
-        }) else {
-            self.toasts.push(Tone::Error, self.lang.t("pxe.error"), self.lang.t("pxe.no_address"));
-            return;
-        };
-        match crate::server::pxe::Pxe::start(self.config.clone(), address, cfg.iso.pxe.http_port) {
+        match crate::server::pxe::Pxe::start(self.config.clone(), address, port) {
             Ok(p) => {
                 self.toasts.push(Tone::Success, self.lang.t("pxe.started"), p.status.menu.clone());
                 self.pxe = Some(p);
+                if crate::firewall::SUPPORTED {
+                    if let Ok(exe) = std::env::current_exe() {
+                        self.spawn_pxe_task(PxeTask::Firewall, move || crate::firewall::ensure_pxe(&exe, port));
+                    }
+                }
             }
             Err(e) => {
                 self.toasts.push(Tone::Error, self.lang.t("pxe.error"), e);
@@ -235,6 +256,77 @@ impl App {
     pub fn stop_pxe(&mut self) {
         if let Some(p) = self.pxe.take() {
             p.stop();
+        }
+        if PXE_HOST {
+            if let Err(e) = crate::server::pxe::host::want(&self.work_dir, false) {
+                self.toasts.push(Tone::Error, self.lang.t("pxe.error"), e.to_string());
+            }
+        }
+    }
+
+    /// Retire le service système du PXE (Linux) et referme les ports du pare-feu.
+    pub fn remove_pxe_host(&mut self) {
+        let (dir, port) = (self.work_dir.clone(), self.cfg().iso.pxe.http_port);
+        self.spawn_pxe_task(PxeTask::Remove, move || crate::server::pxe::host::uninstall(&dir, port).map(|()| true));
+    }
+
+    fn spawn_pxe_task(&mut self, task: PxeTask, job: impl FnOnce() -> Result<bool, String> + Send + 'static) {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(job());
+        });
+        self.pxe_task = Some((task, rx));
+    }
+
+    /// Résultat d'une préparation du PXE (appelé à chaque image).
+    fn poll_pxe_task(&mut self, ctx: &egui::Context) {
+        let Some((task, rx)) = &self.pxe_task else { return };
+        let task = *task;
+        let r = match rx.try_recv() {
+            Ok(r) => r,
+            Err(mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(300));
+                return;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => Err("interrompu".into()),
+        };
+        self.pxe_task = None;
+        let (tone, key) = match (task, &r) {
+            (PxeTask::Prepare, Ok(_)) => (Tone::Success, "pxe.started"),
+            (PxeTask::Prepare, Err(_)) => (Tone::Error, "pxe.prepare_failed"),
+            (PxeTask::Firewall, Ok(true)) => (Tone::Success, "pxe.firewall_opened"),
+            (PxeTask::Firewall, Ok(false)) => return,
+            (PxeTask::Firewall, Err(_)) => (Tone::Warning, "pxe.firewall_failed"),
+            (PxeTask::Remove, Ok(_)) => (Tone::Success, "pxe.host_removed"),
+            (PxeTask::Remove, Err(_)) => (Tone::Error, "pxe.host_remove_failed"),
+        };
+        self.toasts.push(tone, self.lang.t(key), r.err().unwrap_or_default());
+    }
+
+    /// Le PXE est lancé (ou demandé au service système).
+    pub fn pxe_active(&self) -> bool {
+        self.pxe.is_some() || (PXE_HOST && crate::server::pxe::host::wanted(&self.work_dir))
+    }
+
+    /// État du PXE à afficher.
+    pub fn pxe_view(&self) -> PxeView {
+        if let Some(p) = &self.pxe {
+            return PxeView::Running(p.status.clone());
+        }
+        if matches!(self.pxe_task, Some((PxeTask::Prepare, _))) {
+            return PxeView::Preparing;
+        }
+        if !PXE_HOST || !crate::server::pxe::host::wanted(&self.work_dir) {
+            return PxeView::Stopped;
+        }
+        match crate::server::pxe::host::status(&self.work_dir) {
+            Some(s) => match (s.running, s.error_key, s.error) {
+                (Some(st), _, _) => PxeView::Running(st),
+                (None, Some(k), _) => PxeView::Failed(self.lang.t(&k)),
+                (None, None, Some(e)) => PxeView::Failed(e),
+                (None, None, None) => PxeView::Starting,
+            },
+            None => PxeView::Waiting,
         }
     }
 
@@ -769,14 +861,46 @@ impl eframe::App for App {
 
         self.kit_windows(ctx);
         crate::ui::pxe_ports::dialog(self, ctx);
+        self.poll_pxe_task(ctx);
         self.toasts.show(ctx);
         self.zones.end_frame(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.stop_pxe();
+        // PXE de ce programme seulement : le service système (Linux) continue sans fenêtre.
+        if let Some(p) = self.pxe.take() {
+            p.stop();
+        }
         self.stop_server();
     }
+}
+
+/// Linux : le PXE tourne dans un service système (ports réservés, voir `server::pxe::host`).
+pub const PXE_HOST: bool = cfg!(target_os = "linux");
+
+/// Préparation du PXE qui demande les droits d'administration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PxeTask {
+    /// Installation du service système (Linux).
+    Prepare,
+    /// Règles du pare-feu Windows.
+    Firewall,
+    /// Retrait du service système (Linux).
+    Remove,
+}
+
+/// État du PXE montré dans l'onglet.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PxeView {
+    Stopped,
+    /// Installation du service (fenêtre des droits d'administration).
+    Preparing,
+    /// Demandé, le service démarre.
+    Starting,
+    /// Demandé, mais le service système ne donne pas signe de vie.
+    Waiting,
+    Running(crate::server::pxe::PxeStatus),
+    Failed(String),
 }
 
 /// Signature de l'exécutable, lue en arrière-plan au démarrage (sceau dans À propos).

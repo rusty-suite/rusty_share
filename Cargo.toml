@@ -1,6 +1,6 @@
 [package]
 name = "rusty_share"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Rusty Share : serveur portable de partage de dossiers et de lecteurs sur le réseau local (web et WebDAV)"
@@ -49,6 +49,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 dav-server = { version = "0.8", default-features = false, features = ["localfs"] }
 mdns-sd = "0.13"
 netdev = "0.31"
+# PXE : écoute DHCP rattachée à une carte (SO_BINDTODEVICE) et partagée (SO_REUSEADDR)
+socket2 = { version = "0.6", features = ["all"] }
 percent-encoding = "2"
 # Fichiers : archive zip en flux, aperçu Markdown (rendu puis assainissement), JSON des routes web
 zip = { version = "9", default-features = false }
