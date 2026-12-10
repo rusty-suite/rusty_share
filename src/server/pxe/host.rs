@@ -313,6 +313,16 @@ mod tests {
         assert!(remove_script(8069).contains(&format!("rm -f /etc/systemd/system/{UNIT}")));
     }
 
+    /// Les scripts passés à `pkexec` sont du `sh` valide (vérifié par `sh -n`, sans exécuter).
+    #[cfg(unix)]
+    #[test]
+    fn root_scripts_are_valid_shell() {
+        for script in [setup_script(Path::new("/tmp/a b/pxe.unit"), 8070, Some(8069)), remove_script(8069)] {
+            let st = std::process::Command::new("sh").args(["-n", "-c", &script]).status().unwrap();
+            assert!(st.success(), "{script}");
+        }
+    }
+
     #[test]
     fn window_and_service_talk_through_files() {
         let dir = std::env::temp_dir().join(format!("rs_pxe_host_{}", std::process::id()));
