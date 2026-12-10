@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.12.0] - 2026-12-10
+
 ### Ajouté
 - Démarrage réseau (PXE) sous Linux : **service système dédié**, installé au premier « Lancer le PXE » (une seule demande de droits). Il ouvre les ports réservés UDP 67 (DHCP PXE), 69 (TFTP) et 4011, et ouvre ces ports et le port HTTP dans le pare-feu (ufw ou firewalld). Le service continue après la fermeture de la fenêtre et redémarre avec l'ordinateur si « Démarrer automatiquement » est activé. Il se retire dans les options, ce qui referme les ports.
 - Windows : les règles du pare-feu du PXE (UDP 67, 69, 4011 et TCP du port HTTP, tous profils réseau) sont créées au lancement si elles manquent ; une règle de blocage laissée par l'invite de Windows est retirée.
