@@ -113,17 +113,51 @@ async fn api_upload_root(st: St, headers: HeaderMap, UrlPath(share): UrlPath<Str
     api_upload(st, headers, UrlPath((share, String::new())), req).await
 }
 
+/// Taille et durée maximales de lecture du reste d'un envoi refusé (voir `drain_body`).
+const DRAIN_LIMIT: usize = 8 * 1024 * 1024;
+const DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Lit et jette le reste d'un envoi refusé avant de répondre. Sinon le serveur ferme la
+/// connexion avec des données non lues : le système la coupe brutalement (RST) et le
+/// navigateur affiche une erreur réseau au lieu du message (401, 403, 413…). Lecture
+/// bornée en taille et en durée : au-delà, la connexion est fermée comme avant.
+async fn drain_body(body: Body) {
+    let _ = tokio::time::timeout(DRAIN_TIMEOUT, axum::body::to_bytes(body, DRAIN_LIMIT)).await;
+}
+
+/// Même chose pour un envoi déjà ouvert en multipart (champs restants lus et jetés).
+async fn drain_multipart(m: &mut Multipart) {
+    let read_rest = async {
+        let mut total = 0usize;
+        while let Ok(Some(mut field)) = m.next_field().await {
+            while let Ok(Some(chunk)) = field.chunk().await {
+                total += chunk.len();
+                if total > DRAIN_LIMIT {
+                    return;
+                }
+            }
+        }
+    };
+    let _ = tokio::time::timeout(DRAIN_TIMEOUT, read_rest).await;
+}
+
 /// La requête brute est lue en multipart APRÈS la vérification des droits : un appelant
-/// sans session reçoit 401 avant toute analyse de son contenu.
+/// sans session reçoit 401 avant toute analyse de son contenu (le reste est jeté).
 async fn api_upload(State(st): St, headers: HeaderMap, UrlPath((share, rel)): UrlPath<(String, String)>, req: Request) -> Response {
     let ctx = match api_ctx(&st, &headers, &share, true) {
         Ok(c) => c,
-        Err(r) => return r,
+        Err(r) => {
+            drain_body(req.into_body()).await;
+            return r;
+        }
     };
     let Ok(mut m) = Multipart::from_request(req, &()).await else { return fs_error(&st, FsError::Invalid) };
     let dir = match files::dir_path(&ctx.root, &rel) {
         Ok(d) => d,
-        Err(e) => return fs_error(&st, e),
+        Err(e) => {
+            drain_multipart(&mut m).await;
+            return fs_error(&st, e);
+        }
     };
     let max = st.config().web.max_upload_bytes();
     let mut saved = Vec::new();
@@ -137,11 +171,21 @@ async fn api_upload(State(st): St, headers: HeaderMap, UrlPath((share, rel)): Ur
                 saved.push(name);
             }
             Err(UploadError::TooBig) => {
+                drop(field);
+                drain_multipart(&mut m).await;
                 let mb = st.config().web.max_upload_mb.to_string();
                 return reply(StatusCode::PAYLOAD_TOO_LARGE, false, &st.tf("web.err_too_big", &[("mb", &mb)]));
             }
-            Err(UploadError::Forbidden) => return fs_error(&st, FsError::Forbidden),
-            Err(UploadError::Io) => return fs_error(&st, FsError::Io),
+            Err(UploadError::Forbidden) => {
+                drop(field);
+                drain_multipart(&mut m).await;
+                return fs_error(&st, FsError::Forbidden);
+            }
+            Err(UploadError::Io) => {
+                drop(field);
+                drain_multipart(&mut m).await;
+                return fs_error(&st, FsError::Io);
+            }
         }
     }
     if saved.is_empty() {

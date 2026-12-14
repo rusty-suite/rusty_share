@@ -8,6 +8,9 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Corrigé
+- Vue web : un envoi refusé (session expirée, lecture seule, fichier trop gros…) affiche de nouveau son message. Le serveur fermait la connexion sans lire le reste de l'envoi et le navigateur ne recevait qu'une erreur réseau ; il lit maintenant et jette ce reste (8 Mo et 5 s au plus) avant de répondre.
+
 ## [0.12.1] - 2026-12-14
 
 ### Modifié
