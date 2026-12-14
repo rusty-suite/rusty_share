@@ -58,6 +58,25 @@ pub fn same_program(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
+/// Chemin de programme d'une règle avec ses variables (`%SystemRoot%\…`) remplacées par
+/// `lookup` ; une variable inconnue reste telle quelle.
+pub fn expand_vars(path: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::new();
+    let mut rest = path;
+    while let Some(start) = rest.find('%') {
+        let Some(len) = rest[start + 1..].find('%') else { break };
+        let name = &rest[start + 1..start + 1 + len];
+        out.push_str(&rest[..start]);
+        match lookup(name).filter(|_| !name.is_empty()) {
+            Some(v) => out.push_str(&v),
+            None => out.push_str(&rest[start..start + len + 2]),
+        }
+        rest = &rest[start + len + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Règle à retirer avant de créer celles du PXE : ancienne règle PXE (autre port) ou
 /// blocage entrant (invite de Windows refusée) ; un blocage l'emporte toujours sur une
 /// autorisation.
@@ -100,6 +119,7 @@ mod sys {
     };
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::System::Ole::IEnumVARIANT;
+    use windows::Win32::System::Variant::{VT_DISPATCH, VT_UNKNOWN};
 
     /// COM initialisé pour le fil courant le temps d'un appel (libéré seulement si
     /// c'est cet appel qui l'a initialisé).
@@ -146,8 +166,16 @@ mod sys {
                 if got == 0 {
                     break;
                 }
-                let Ok(rule) = IUnknown::try_from(&v[0]).and_then(|u| u.cast::<INetFwRule>()) else { continue };
-                let app = rule.ApplicationName().map(|b| b.to_string()).unwrap_or_default();
+                // Chaque règle arrive en VT_DISPATCH (que `IUnknown::try_from` refuse) : on lit
+                // le pointeur d'objet, commun à VT_DISPATCH et VT_UNKNOWN.
+                let raw = v[0].as_raw();
+                let vt = raw.Anonymous.Anonymous.vt;
+                if vt != VT_DISPATCH.0 && vt != VT_UNKNOWN.0 {
+                    continue;
+                }
+                let ptr = raw.Anonymous.Anonymous.Anonymous.punkVal;
+                let Some(Ok(rule)) = IUnknown::from_raw_borrowed(&ptr).map(|u| u.cast::<INetFwRule>()) else { continue };
+                let app = expand_vars(&rule.ApplicationName().map(|b| b.to_string()).unwrap_or_default(), |v| std::env::var(v).ok());
                 let display = rule.Name().map(|b| b.to_string()).unwrap_or_default();
                 let direction = if rule.Direction().ok() == Some(NET_FW_RULE_DIR_IN) { "Inbound" } else { "Outbound" };
                 let action = if rule.Action().ok() == Some(NET_FW_ACTION_ALLOW) { "Allow" } else { "Block" };
@@ -161,7 +189,11 @@ mod sys {
     pub fn detect(exe: &Path) -> Result<Vec<FirewallRule>, String> {
         let _com = Com::init();
         let exe = plain_path(exe);
-        Ok(list(&rules()?)?.into_iter().filter(|(_, app)| same_program(app, &exe)).map(|(r, _)| r).collect())
+        // Objets COM en variables locales : libérés avant `_com` (une valeur temporaire de
+        // l'expression finale le serait après, une fois COM fermé).
+        let rules = rules()?;
+        let mine = list(&rules)?.into_iter().filter(|(_, app)| same_program(app, &exe)).map(|(r, _)| r).collect();
+        Ok(mine)
     }
 
     /// Supprime les règles de `exe` choisies par `wanted` (droits administrateur requis).
@@ -198,7 +230,9 @@ mod sys {
     pub fn admin_remove() -> Result<(), String> {
         let _com = Com::init();
         let exe = plain_path(&std::env::current_exe().map_err(|e| e.to_string())?);
-        remove_where(&rules()?, &exe, |_| true)
+        let rules = rules()?;
+        let result = remove_where(&rules, &exe, |_| true);
+        result
     }
 
     /// Instance administrateur : remplace les règles du PXE de cet exécutable par celles
@@ -210,7 +244,8 @@ mod sys {
         remove_where(&rules, &exe, pxe_stale)?;
         let [udp, tcp] = pxe_rule_names(http_port);
         add_rule(&rules, &exe, &udp, NET_FW_IP_PROTOCOL_UDP.0, "67,69,4011")?;
-        add_rule(&rules, &exe, &tcp, NET_FW_IP_PROTOCOL_TCP.0, &http_port.to_string())
+        let result = add_rule(&rules, &exe, &tcp, NET_FW_IP_PROTOCOL_TCP.0, &http_port.to_string());
+        result
     }
 
     pub fn ensure_pxe(exe: &Path, http_port: u16) -> Result<bool, String> {
@@ -317,8 +352,27 @@ mod tests {
     }
 
     #[test]
+    fn rule_program_variables_are_expanded() {
+        let env = |v: &str| (v.eq_ignore_ascii_case("SystemRoot")).then(|| r"C:\Windows".to_string());
+        assert_eq!(expand_vars(r"%SystemRoot%\system32\svchost.exe", env), r"C:\Windows\system32\svchost.exe");
+        assert_eq!(expand_vars(r"%Inconnue%\a.exe", env), r"%Inconnue%\a.exe");
+        assert_eq!(expand_vars("100%", env), "100%");
+        assert_eq!(expand_vars(r"C:\a.exe", env), r"C:\a.exe");
+    }
+
+    #[test]
     fn verbatim_prefix_is_removed() {
         assert_eq!(plain_path(Path::new(r"\\?\C:\app.exe")), r"C:\app.exe");
         assert_eq!(plain_path(Path::new(r"C:\app.exe")), r"C:\app.exe");
+    }
+
+    /// Machine réelle : lecture du pare-feu par COM, sans droits ; Windows a des règles
+    /// pour ses propres services (svchost).
+    #[cfg(windows)]
+    #[test]
+    fn real_firewall_is_readable() {
+        let rules = detect(Path::new(r"C:\Windows\System32\svchost.exe")).unwrap();
+        assert!(!rules.is_empty());
+        assert!(rules.iter().all(|r| !r.display.is_empty() && (r.direction == "Inbound" || r.direction == "Outbound")));
     }
 }
