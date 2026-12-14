@@ -3,7 +3,7 @@
 //! l'arrêter (confirmation, puis demande des droits d'administration de Windows). Le PXE en
 //! marche redémarre ensuite pour reprendre les ports libérés.
 //!
-//! La recherche (`netstat`, `tasklist`, `sc`) tourne dans un fil, relancée toutes les
+//! La recherche (API Windows, voir `server::pxe::ports`) tourne dans un fil, relancée toutes les
 //! `REFRESH_SECS` tant que l'onglet est affiché.
 
 use crate::app::App;
