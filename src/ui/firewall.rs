@@ -11,7 +11,7 @@ enum Msg {
     Removed(RemoveOutcome),
 }
 
-/// État de la section (les commandes PowerShell durent quelques secondes : fil séparé).
+/// État de la section (lecture du pare-feu et fenêtre UAC : fil séparé).
 #[derive(Default)]
 pub struct State {
     rules: Option<Result<Vec<FirewallRule>, String>>,

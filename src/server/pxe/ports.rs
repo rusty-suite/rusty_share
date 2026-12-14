@@ -2,11 +2,12 @@
 //! l'onglet PXE avec un bouton pour l'arrêter : partage de connexion Internet, Hyper-V,
 //! VMware, serveur DHCP/TFTP, autre serveur PXE…).
 //!
-//! Windows : `netstat -ano` (numéro du processus), `tasklist /SVC` (programme et services
-//! qu'il héberge), `sc GetDisplayName` (nom lisible du service), sans fenêtre. Arrêter un
-//! service ou fermer un programme passe par la demande de droits d'administration de
-//! Windows (UAC). Ailleurs : non disponible (les noms demandent les droits administrateur).
-// Hors Windows, la lecture de netstat/tasklist ne sert qu'aux tests.
+//! Windows : tables des ports de l'API IP Helper (numéro du processus), liste des
+//! processus et des services actifs (programme, services qu'il héberge, nom affiché),
+//! sans lancer `netstat`, `tasklist` ni `sc`. Arrêter un service ou fermer un programme
+//! demande les droits administrateur (voir `admin_task`). Ailleurs : non disponible (les
+//! noms demandent les droits administrateur).
+// Hors Windows, seules les fonctions pures servent (tests).
 #![cfg_attr(not(windows), allow(dead_code))]
 
 /// Protocole d'un port.
@@ -52,64 +53,15 @@ impl Owner {
     }
 }
 
-/// Numéros des processus qui écoutent sur `port` : UDP (toute ligne), TCP (en écoute : adresse
-/// distante `0.0.0.0:0` ou `[::]:0`, l'état est écrit dans la langue de Windows).
-pub fn pids_on_proto(netstat: &str, proto: Proto, port: u16) -> Vec<u32> {
-    let suffix = format!(":{port}");
-    let mut pids: Vec<u32> = netstat
-        .lines()
-        .filter_map(|l| {
-            let cols: Vec<&str> = l.split_whitespace().collect();
-            // « UDP  0.0.0.0:67  *:*  1234 » ; « TCP  0.0.0.0:8080  0.0.0.0:0  LISTENING  1234 »
-            let ok = cols.len() >= 4
-                && cols[0].eq_ignore_ascii_case(proto.label())
-                && cols[1].ends_with(&suffix)
-                && (proto == Proto::Udp || cols[2].ends_with(":0"));
-            ok.then(|| cols[cols.len() - 1].parse().ok()).flatten()
-        })
-        .collect();
-    pids.sort_unstable();
-    pids.dedup();
-    pids
-}
-
-/// Champs d'une ligne CSV de `tasklist` (« "a","b","c,d" »).
-fn csv_fields(line: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut quoted = false;
-    for c in line.trim().chars() {
-        match c {
-            '"' => quoted = !quoted,
-            ',' if !quoted => out.push(std::mem::take(&mut cur)),
-            c => cur.push(c),
-        }
-    }
-    out.push(cur);
-    out
-}
-
-/// Programme et services d'après `tasklist /SVC /FO CSV /NH` (« "svchost.exe","1234","A,B" ;
-/// sans service : « N/A » ou un texte de la langue de Windows, avec espaces).
-pub fn exe_and_services(csv: &str) -> Option<(String, Vec<String>)> {
-    let f = csv_fields(csv.lines().next()?);
-    let exe = f.first()?.trim().to_string();
-    if exe.is_empty() || exe.starts_with("INFO") {
-        return None;
-    }
-    let services = f.get(2).map(|s| s.split(',').map(str::trim).filter(|n| !n.is_empty() && *n != "N/A" && valid_service_name(n)).map(str::to_string).collect()).unwrap_or_default();
-    Some((exe, services))
-}
-
-/// Nom affiché d'après `sc GetDisplayName` (« Name = Client DNS », quelle que soit la langue).
-pub fn display_from_sc(out: &str) -> Option<String> {
-    out.lines().find_map(|l| l.split_once('=').map(|(_, v)| v.trim().to_string())).filter(|v| !v.is_empty())
-}
-
-/// Nom de service acceptable dans une commande (lettres, chiffres, `_ - . $`) : rien d'autre
-/// ne passe à `sc`.
+/// Nom de service acceptable (lettres, chiffres, `_ - . $`) : rien d'autre ne passe à
+/// l'instance administrateur.
 pub fn valid_service_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 256 && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '$'))
+}
+
+/// Processus qu'on accepte de fermer : ni le système (0, 4), ni ce programme.
+pub fn killable(pid: u32) -> bool {
+    pid != 0 && pid != 4 && pid != std::process::id()
 }
 
 /// Programme(s) qui tiennent le port UDP `port`, en texte (`None` si inconnu).
@@ -123,32 +75,194 @@ pub fn owner_text(proto: Proto, port: u16) -> Option<String> {
     (!names.is_empty()).then(|| names.join(", "))
 }
 
+/// Lectures et actions par l'API Windows.
 #[cfg(windows)]
-fn run(program: &str, args: &[&str]) -> Option<String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = std::process::Command::new(program).args(args).creation_flags(CREATE_NO_WINDOW).output().ok()?;
-    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+mod native {
+    use super::*;
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_MORE_DATA, ERROR_SERVICE_NOT_ACTIVE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, GetExtendedUdpTable, TCP_TABLE_OWNER_PID_LISTENER, UDP_TABLE_OWNER_PID};
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::System::Services::{
+        CloseServiceHandle, ControlService, EnumServicesStatusExW, OpenSCManagerW, OpenServiceW, ENUM_SERVICE_STATUS_PROCESSW, SC_ENUM_PROCESS_INFO, SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_ACTIVE, SERVICE_CONTROL_STOP,
+        SERVICE_STATUS, SERVICE_STOP, SERVICE_WIN32,
+    };
+    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+
+    /// Table de ports (appel en deux temps : taille puis lecture). Le tampon est en `u32`
+    /// pour l'alignement des structures.
+    fn table(read: impl Fn(*mut core::ffi::c_void, &mut u32) -> u32) -> Vec<u32> {
+        let mut size = 0u32;
+        let _ = read(std::ptr::null_mut(), &mut size);
+        for _ in 0..3 {
+            let mut buf = vec![0u32; (size as usize).div_ceil(4) + 1];
+            match read(buf.as_mut_ptr().cast(), &mut size) {
+                0 => return buf,
+                ERROR_INSUFFICIENT_BUFFER => continue,
+                _ => break,
+            }
+        }
+        Vec::new()
+    }
+
+    /// Port d'une ligne de table : octets de poids faible, ordre réseau.
+    fn port_of(raw: u32) -> u16 {
+        u16::from_be(raw as u16)
+    }
+
+    /// Numéros des processus qui écoutent sur `port` (IPv4 et IPv6).
+    pub fn pids(proto: Proto, port: u16) -> Vec<u32> {
+        let mut pids = Vec::new();
+        for (family, row_words, port_at, pid_at) in match proto {
+            // MIB_UDPROW_OWNER_PID : adresse, port, pid ; MIB_UDP6ROW_OWNER_PID : adresse (16),
+            // portée, port, pid. MIB_TCPROW_OWNER_PID : état, adresse, port, adresse et port
+            // distants, pid ; MIB_TCP6ROW_OWNER_PID : adresse (16), portée, port, adresse
+            // distante (16), portée, port, état, pid.
+            Proto::Udp => [(AF_INET, 3usize, 1usize, 2usize), (AF_INET6, 7, 5, 6)],
+            Proto::Tcp => [(AF_INET, 6, 2, 5), (AF_INET6, 14, 5, 13)],
+        } {
+            let buf = table(|p, size| {
+                // SAFETY : tampon de `size` octets au moins (ou nul pour la taille).
+                unsafe {
+                    match proto {
+                        Proto::Udp => GetExtendedUdpTable(p, size, 0, u32::from(family), UDP_TABLE_OWNER_PID, 0),
+                        Proto::Tcp => GetExtendedTcpTable(p, size, 0, u32::from(family), TCP_TABLE_OWNER_PID_LISTENER, 0),
+                    }
+                }
+            });
+            let Some(&count) = buf.first() else { continue };
+            for row in buf[1..].chunks_exact(row_words).take(count as usize) {
+                if port_of(row[port_at]) == port {
+                    pids.push(row[pid_at]);
+                }
+            }
+        }
+        pids.sort_unstable();
+        pids.dedup();
+        pids
+    }
+
+    /// Nom du programme du processus `pid`.
+    pub fn exe_name(pid: u32) -> Option<String> {
+        // SAFETY : instantané fermé en fin de fonction ; structure initialisée avec sa taille.
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap == INVALID_HANDLE_VALUE {
+                return None;
+            }
+            let mut e: PROCESSENTRY32W = std::mem::zeroed();
+            e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut found = None;
+            let mut ok = Process32FirstW(snap, &mut e) != 0;
+            while ok {
+                if e.th32ProcessID == pid {
+                    let len = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
+                    found = Some(String::from_utf16_lossy(&e.szExeFile[..len]));
+                    break;
+                }
+                ok = Process32NextW(snap, &mut e) != 0;
+            }
+            CloseHandle(snap);
+            found
+        }
+    }
+
+    fn wide(p: *const u16) -> String {
+        if p.is_null() {
+            return String::new();
+        }
+        // SAFETY : chaîne terminée par un zéro fournie par l'API des services.
+        unsafe {
+            let len = (0..).take_while(|i| *p.add(*i) != 0).count();
+            String::from_utf16_lossy(std::slice::from_raw_parts(p, len))
+        }
+    }
+
+    /// Services actifs, avec le processus qui les héberge.
+    pub fn services() -> Vec<(u32, Service)> {
+        let mut out = Vec::new();
+        // SAFETY : gestionnaire de services fermé en fin de fonction ; tampon aligné et
+        // de la taille demandée par l'API ; lecture des `count` entrées renvoyées.
+        unsafe {
+            let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_ENUMERATE_SERVICE);
+            if scm.is_null() {
+                return out;
+            }
+            let (mut needed, mut count, mut resume) = (0u32, 0u32, 0u32);
+            let _ = EnumServicesStatusExW(scm, SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_ACTIVE, std::ptr::null_mut(), 0, &mut needed, &mut count, &mut resume, std::ptr::null());
+            let mut buf = vec![0u64; (needed as usize).div_ceil(8) + 64];
+            resume = 0;
+            let ok = EnumServicesStatusExW(scm, SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_ACTIVE, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32, &mut needed, &mut count, &mut resume, std::ptr::null());
+            if ok != 0 || windows_sys::Win32::Foundation::GetLastError() == ERROR_MORE_DATA {
+                let list = std::slice::from_raw_parts(buf.as_ptr() as *const ENUM_SERVICE_STATUS_PROCESSW, count as usize);
+                for s in list {
+                    out.push((s.ServiceStatusProcess.dwProcessId, Service { name: wide(s.lpServiceName), display: wide(s.lpDisplayName) }));
+                }
+            }
+            CloseServiceHandle(scm);
+        }
+        out
+    }
+
+    /// Instance administrateur : arrête le service `name`.
+    pub fn stop_service(name: &str) -> Result<(), String> {
+        let wname: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        // SAFETY : poignées fermées avant de sortir ; nom terminé par un zéro.
+        unsafe {
+            let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
+            if scm.is_null() {
+                return Err(std::io::Error::last_os_error().to_string());
+            }
+            let svc = OpenServiceW(scm, wname.as_ptr(), SERVICE_STOP);
+            let result = if svc.is_null() {
+                Err(std::io::Error::last_os_error().to_string())
+            } else {
+                let mut status: SERVICE_STATUS = std::mem::zeroed();
+                let r = if ControlService(svc, SERVICE_CONTROL_STOP, &mut status) != 0 || windows_sys::Win32::Foundation::GetLastError() == ERROR_SERVICE_NOT_ACTIVE {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::last_os_error().to_string())
+                };
+                CloseServiceHandle(svc);
+                r
+            };
+            CloseServiceHandle(scm);
+            result
+        }
+    }
+
+    /// Instance administrateur : ferme le processus `pid`.
+    pub fn end_process(pid: u32) -> Result<(), String> {
+        // SAFETY : poignée fermée après l'appel.
+        unsafe {
+            let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+            if h.is_null() {
+                return Err(std::io::Error::last_os_error().to_string());
+            }
+            let ok = TerminateProcess(h, 1) != 0;
+            let err = std::io::Error::last_os_error();
+            CloseHandle(h);
+            if ok {
+                Ok(())
+            } else {
+                Err(err.to_string())
+            }
+        }
+    }
 }
 
 /// Processus (autres que ce programme) qui tiennent `port`, avec leurs services.
 #[cfg(windows)]
 pub fn owners(proto: Proto, port: u16) -> Vec<Owner> {
-    let Some(netstat) = run("netstat", &["-ano", "-p", proto.label()]) else { return Vec::new() };
-    let me = std::process::id();
-    pids_on_proto(&netstat, proto, port)
-        .into_iter()
-        .filter(|pid| *pid != me && *pid != 0)
+    let pids: Vec<u32> = native::pids(proto, port).into_iter().filter(|pid| *pid != std::process::id() && *pid != 0).collect();
+    if pids.is_empty() {
+        return Vec::new();
+    }
+    let services = native::services();
+    pids.into_iter()
         .filter_map(|pid| {
-            let csv = run("tasklist", &["/SVC", "/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])?;
-            let (exe, names) = exe_and_services(&csv)?;
-            let services = names
-                .into_iter()
-                .map(|name| {
-                    let display = run("sc", &["GetDisplayName", &name]).and_then(|o| display_from_sc(&o)).unwrap_or_default();
-                    Service { name, display }
-                })
-                .collect();
+            let exe = native::exe_name(pid)?;
+            let services = services.iter().filter(|(p, s)| *p == pid && valid_service_name(&s.name)).map(|(_, s)| s.clone()).collect();
             Some(Owner { pid, exe, services })
         })
         .collect()
@@ -159,39 +273,34 @@ pub fn owners(_proto: Proto, _port: u16) -> Vec<Owner> {
     Vec::new()
 }
 
-/// Lance `program args` avec les droits d'administration (fenêtre UAC de Windows) et attend
-/// la fin ; `Err` si refusé ou en échec.
-#[cfg(windows)]
-fn run_elevated(program: &str, args: &[&str]) -> Result<(), String> {
-    // Arguments déjà validés (nom de service, numéro) : aucun guillemet possible.
-    let list = args.iter().map(|a| format!("'{a}'")).collect::<Vec<_>>().join(",");
-    let script = format!("$p = Start-Process -FilePath '{program}' -ArgumentList {list} -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode");
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let st = std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).creation_flags(CREATE_NO_WINDOW).status().map_err(|e| e.to_string())?;
-    if st.success() {
-        Ok(())
-    } else {
-        Err(format!("code {}", st.code().unwrap_or(-1)))
-    }
-}
-
 /// Arrête le service Windows `name` (droits d'administration demandés).
 #[cfg(windows)]
 pub fn stop_service(name: &str) -> Result<(), String> {
     if !valid_service_name(name) {
         return Err("nom de service invalide".into());
     }
-    run_elevated("sc.exe", &["stop", name])
+    crate::admin_task::run(&crate::admin_task::Task::StopService(name.to_string()))
 }
 
 /// Ferme le programme `pid` (droits d'administration demandés).
 #[cfg(windows)]
 pub fn end_process(pid: u32) -> Result<(), String> {
-    if pid == 0 || pid == 4 || pid == std::process::id() {
+    if !killable(pid) {
         return Err("processus protégé".into());
     }
-    run_elevated("taskkill.exe", &["/PID", &pid.to_string(), "/F"])
+    crate::admin_task::run(&crate::admin_task::Task::EndProcess(pid))
+}
+
+/// Instance administrateur (voir `admin_task`).
+#[cfg(windows)]
+pub fn admin_stop_service(name: &str) -> Result<(), String> {
+    native::stop_service(name)
+}
+
+/// Instance administrateur (voir `admin_task`).
+#[cfg(windows)]
+pub fn admin_end_process(pid: u32) -> Result<(), String> {
+    native::end_process(pid)
 }
 
 #[cfg(not(windows))]
@@ -209,24 +318,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn netstat_and_tasklist_are_read() {
-        let netstat = "\nConnexions actives\n\n  Proto  Adresse locale         Adresse distante       PID\n  UDP    0.0.0.0:67             *:*                                    4321\n  UDP    192.168.137.1:67       *:*                                    4321\n  UDP    0.0.0.0:6700           *:*                                    99\n  UDP    [::]:67                *:*                                    55\n";
-        assert_eq!(pids_on_proto(netstat, Proto::Udp, 67), [55, 4321]);
-        assert!(pids_on_proto(netstat, Proto::Udp, 69).is_empty());
-        assert_eq!(exe_and_services("INFO: Aucune tâche en cours ne correspond aux critères spécifiés.\r\n"), None);
-    }
-
-    #[test]
-    fn tcp_listeners_services_and_display_names_are_read() {
-        let netstat = "  TCP    0.0.0.0:8080           0.0.0.0:0              LISTENING       77\n  TCP    10.0.0.2:8080          10.0.0.9:51000         ESTABLISHED     88\n  TCP    [::]:8080              [::]:0                 ÉCOUTE          77\n";
-        assert_eq!(pids_on_proto(netstat, Proto::Tcp, 8080), [77]);
-        assert_eq!(exe_and_services("\"svchost.exe\",\"1636\",\"RpcEptMapper,RpcSs\"\r\n"), Some(("svchost.exe".into(), vec!["RpcEptMapper".into(), "RpcSs".into()])));
-        assert_eq!(exe_and_services("\"vmnat.exe\",\"12\",\"N/A\""), Some(("vmnat.exe".into(), vec![])));
-        assert_eq!(exe_and_services("\"x.exe\",\"12\",\"Non disponible\""), Some(("x.exe".into(), vec![])));
-        assert_eq!(display_from_sc("[SC] GetServiceDisplayName réussite(s)\r\nName = Client DNS\r\n"), Some("Client DNS".into()));
+    fn service_names_and_labels() {
         assert!(valid_service_name("SharedAccess") && !valid_service_name("a b") && !valid_service_name("x';calc;'"));
         let o = Owner { pid: 9, exe: "svchost.exe".into(), services: vec![Service { name: "SharedAccess".into(), display: "Partage de connexion Internet (ICS)".into() }] };
         assert_eq!(o.label(), "Partage de connexion Internet (ICS) (SharedAccess)");
         assert_eq!(Owner { pid: 9, exe: "vmnat.exe".into(), services: vec![] }.label(), "vmnat.exe (PID 9)");
+        assert!(!killable(0) && !killable(4) && !killable(std::process::id()) && killable(1234));
+    }
+
+    /// Machine réelle : un port UDP ouvert par ce test est retrouvé avec ce programme
+    /// (exclu de `owners`, donc lu directement), et les services actifs sont lisibles.
+    #[cfg(windows)]
+    #[test]
+    fn real_port_owner_and_services() {
+        let sock = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        let port = sock.local_addr().unwrap().port();
+        assert!(native::pids(Proto::Udp, port).contains(&std::process::id()));
+        let tcp = std::net::TcpListener::bind("[::]:0").unwrap();
+        let tport = tcp.local_addr().unwrap().port();
+        assert!(native::pids(Proto::Tcp, tport).contains(&std::process::id()));
+        assert!(native::exe_name(std::process::id()).is_some_and(|n| n.ends_with(".exe")));
+        let services = native::services();
+        assert!(services.iter().any(|(pid, s)| *pid > 0 && !s.name.is_empty() && !s.display.is_empty()));
     }
 }

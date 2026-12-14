@@ -8,6 +8,7 @@
 // de données portable, journal, réglages, mise à jour, instance unique.
 // =============================================================================
 
+mod admin_task;
 mod app;
 mod auth;
 mod config;
@@ -27,6 +28,13 @@ use rusty_core::{instance, journal, settings, update};
 fn main() -> eframe::Result<()> {
     // Mode service : serveur sans fenêtre, dossier de données imposé par le service.
     let raw: Vec<String> = std::env::args().skip(1).collect();
+    // Instance administrateur d'une action ponctuelle (pare-feu, port du PXE) : rien
+    // d'autre ne démarre, voir `admin_task`.
+    #[cfg(windows)]
+    if let Some(code) = admin_task::serve_args(&raw) {
+        journal::init(app::APP_ID, app::VERSION, &rusty_core::paths::data_dir(app::APP_ID));
+        std::process::exit(code);
+    }
     // Service système du démarrage réseau (Linux, voir `server::pxe::host`).
     if let Some(data) = server::pxe::host::serve_args(&raw) {
         journal::init(app::APP_ID, app::VERSION, &data);

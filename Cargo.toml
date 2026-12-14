@@ -19,10 +19,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 eframe = { version = "0.31", features = ["default"] }
 egui = "0.31"
 # Charte Rusty Suite : thème, composants, logo, langues, mise à jour (version épinglée)
-rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.22.0" }
-rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.22.0" }
+rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.25.0" }
+rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.25.0" }
 # Socle serveur commun aux vues web de la suite (animation d'ouverture…)
-rusty_server = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.22.0" }
+rusty_server = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.25.0" }
 rfd = "0.15"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -63,6 +63,10 @@ igd-next = "0.18"
 ureq = "2"
 
 [target.'cfg(windows)'.dependencies]
+# Pare-feu (COM INetFwPolicy2), ports, processus et services par l'API Windows : aucun
+# PowerShell, netstat, tasklist, sc ni taskkill lancé (les antivirus signalent ces lancements).
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_NetworkManagement_WindowsFirewall", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Services", "Win32_System_Threading"] }
 # Lien « rusty-share:// » (assistant de licences) enregistré pour l'utilisateur
 winreg = "0.52"
 
