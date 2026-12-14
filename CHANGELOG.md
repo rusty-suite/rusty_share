@@ -8,6 +8,14 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.12.1] - 2026-12-14
+
+### Modifié
+- Windows : plus aucun outil système lancé (PowerShell, `netstat`, `tasklist`, `sc`, `taskkill`, `net session`). Les règles du pare-feu sont lues, créées et supprimées par l'API COM du pare-feu ; les ports du PXE, les programmes et les services qui les tiennent sont lus par l'API Windows. Ces lancements, notamment PowerShell avec `-EncodedCommand`, faisaient réagir les antivirus.
+- Actions administrateur (règles du pare-feu, arrêt d'un service ou d'un programme qui tient un port du PXE) : le programme se relance lui-même en administrateur pour cette seule action (fenêtre UAC du kit), avec des arguments vérifiés.
+- Suppression des règles du pare-feu : un nom de règle porté aussi par un autre programme n'est jamais supprimé.
+- Kit Rusty Suite v0.26.0.
+
 ## [0.12.0] - 2026-12-10
 
 ### Ajouté

@@ -3761,8 +3761,8 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rusty_core"
-version = "0.22.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.22.0#d1bef834517c2bf2f462ef270e4087ad2baa0d57"
+version = "0.26.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.26.0#7324dabe1013cf9c0b5cfb4544a5489a87dde631"
 dependencies = [
  "chrono",
  "dirs",
@@ -3774,6 +3774,7 @@ dependencies = [
  "sys-locale",
  "toml 0.8.23",
  "ureq",
+ "windows",
  "windows-sys 0.59.0",
  "winreg",
 ]
@@ -3781,15 +3782,15 @@ dependencies = [
 [[package]]
 name = "rusty_logo"
 version = "0.1.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.22.0#d1bef834517c2bf2f462ef270e4087ad2baa0d57"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.26.0#7324dabe1013cf9c0b5cfb4544a5489a87dde631"
 dependencies = [
  "egui",
 ]
 
 [[package]]
 name = "rusty_server"
-version = "0.22.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.22.0#d1bef834517c2bf2f462ef270e4087ad2baa0d57"
+version = "0.26.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.26.0#7324dabe1013cf9c0b5cfb4544a5489a87dde631"
 dependencies = [
  "argon2",
  "axum",
@@ -3803,16 +3804,18 @@ dependencies = [
  "percent-encoding",
  "rcgen",
  "rustls-pemfile",
+ "rusty_core",
  "serde",
  "serde_json",
  "sha1",
  "sha2",
  "toml 0.8.23",
+ "windows",
 ]
 
 [[package]]
 name = "rusty_share"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "ammonia",
  "argon2",
@@ -3854,6 +3857,8 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "ureq",
+ "windows",
+ "windows-sys 0.59.0",
  "winreg",
  "winresource",
  "zip",
@@ -3861,8 +3866,8 @@ dependencies = [
 
 [[package]]
 name = "rusty_ui"
-version = "0.22.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.22.0#d1bef834517c2bf2f462ef270e4087ad2baa0d57"
+version = "0.26.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.26.0#7324dabe1013cf9c0b5cfb4544a5489a87dde631"
 dependencies = [
  "egui",
  "egui-phosphor",

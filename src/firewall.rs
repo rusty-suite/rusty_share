@@ -5,21 +5,21 @@
 //! suppression du programme. Ce module la retrouve et propose de la retirer.
 //!
 //! Sécurité : seules les règles dont le programme est EXACTEMENT cet exécutable sont
-//! lues ou supprimées, jamais celles d'un autre programme. Le filtre est refait côté
-//! PowerShell au moment de la suppression (pas de noms de règles transmis, donc pas
-//! de caractère générique `*` qui élargirait la suppression).
+//! lues ou supprimées, jamais celles d'un autre programme. L'API du pare-feu supprime une
+//! règle par son nom : un nom porté aussi par une règle d'un autre programme n'est jamais
+//! supprimé (voir [`removable_names`]).
 //!
-//! La détection passe par PowerShell (sortie indépendante de la langue de Windows,
-//! contrairement à `netsh`). La suppression demande les droits administrateur : plutôt
-//! que de relancer toute l'application, une petite commande élevée est lancée (fenêtre
-//! UAC), ce qui garde le serveur et l'interface intacts.
+//! Lecture et modifications passent par l'API COM du pare-feu (`INetFwPolicy2`), sans
+//! lancer PowerShell ni `netsh` (les antivirus signalent ces lancements). Les
+//! modifications demandent les droits administrateur : le programme se relance lui-même
+//! en administrateur pour cette seule action (voir `admin_task`), ce qui garde le serveur
+//! et l'interface intacts.
 //!
 //! Démarrage réseau (PXE) : deux règles entrantes nommées [`PXE_RULE_PREFIX`]… sont créées
 //! au premier lancement du PXE (UDP 67, 69, 4011 et TCP du port HTTP), liées elles aussi à
 //! l'exécutable : l'invite automatique de Windows ne couvre souvent que les réseaux privés,
 //! et un poste qui démarre par le réseau doit joindre ces ports quel que soit le profil.
-// Hors Windows, les fonctions PowerShell ne servent qu'aux tests : sans cette
-// autorisation, rustc 1.94 plante en émettant l'avertissement « code inutilisé ».
+// Hors Windows, ce module ne sert qu'aux tests.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::path::Path;
@@ -47,35 +47,52 @@ pub enum RemoveOutcome {
     Failed(String),
 }
 
-/// Chaîne PowerShell entre apostrophes : les apostrophes sont doublées, le chemin ne
-/// peut donc pas sortir de la chaîne.
-pub fn ps_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
-}
-
 /// Chemin sans préfixe `\\?\` (présent sur certains chemins canonisés de Windows).
 pub fn plain_path(p: &Path) -> String {
     let s = p.display().to_string();
     s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
 }
 
-/// Début commun des deux scripts : règles dont le programme est exactement `exe`.
-fn filter_script(exe: &str) -> String {
-    format!("$p = {}; Get-NetFirewallApplicationFilter | Where-Object {{ $_.Program -ieq $p }} | Get-NetFirewallRule", ps_quote(exe))
+/// Même programme : comparaison sans casse (Windows ignore la casse des chemins).
+pub fn same_program(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
 }
 
-/// Script de détection : une ligne par règle, champs séparés par une tabulation.
-pub fn detect_script(exe: &str) -> String {
-    // Sortie en UTF-8 : les noms de règles peuvent contenir des accents.
-    format!(
-        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; {} | ForEach-Object {{ \"$($_.Name)`t$($_.DisplayName)`t$($_.Direction)`t$($_.Action)`t$($_.Enabled)\" }}",
-        filter_script(exe)
-    )
+/// Chemin de programme d'une règle avec ses variables (`%SystemRoot%\…`) remplacées par
+/// `lookup` ; une variable inconnue reste telle quelle.
+pub fn expand_vars(path: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::new();
+    let mut rest = path;
+    while let Some(start) = rest.find('%') {
+        let Some(len) = rest[start + 1..].find('%') else { break };
+        let name = &rest[start + 1..start + 1 + len];
+        out.push_str(&rest[..start]);
+        match lookup(name).filter(|_| !name.is_empty()) {
+            Some(v) => out.push_str(&v),
+            None => out.push_str(&rest[start..start + len + 2]),
+        }
+        rest = &rest[start + len + 2..];
+    }
+    out.push_str(rest);
+    out
 }
 
-/// Script de suppression des règles de l'exécutable.
-pub fn remove_script(exe: &str) -> String {
-    format!("{} | Remove-NetFirewallRule", filter_script(exe))
+/// Règle à retirer avant de créer celles du PXE : ancienne règle PXE (autre port) ou
+/// blocage entrant (invite de Windows refusée) ; un blocage l'emporte toujours sur une
+/// autorisation.
+pub fn pxe_stale(r: &FirewallRule) -> bool {
+    r.display.starts_with(PXE_RULE_PREFIX) || (r.direction == "Inbound" && r.action == "Block")
+}
+
+/// Noms supprimables sans toucher un autre programme : `rules` = toutes les règles du
+/// pare-feu (règle, programme) ; on garde les noms de `wanted` (règles de `exe`) que seules
+/// des règles de `exe` portent.
+pub fn removable_names(rules: &[(FirewallRule, String)], exe: &str, wanted: impl Fn(&FirewallRule) -> bool) -> Vec<String> {
+    let mut names: Vec<String> = rules.iter().filter(|(r, app)| same_program(app, exe) && wanted(r)).map(|(r, _)| r.display.clone()).collect();
+    names.sort();
+    names.dedup();
+    names.retain(|n| rules.iter().filter(|(r, _)| &r.display == n).all(|(_, app)| same_program(app, exe)));
+    names
 }
 
 /// Début du nom des règles du démarrage réseau.
@@ -92,112 +109,166 @@ pub fn pxe_ready(rules: &[FirewallRule], http_port: u16) -> bool {
     pxe_rule_names(http_port).iter().all(|n| rules.iter().any(|r| &r.display == n && r.enabled && r.direction == "Inbound" && r.action == "Allow"))
 }
 
-/// Script (élevé) qui remplace les règles du PXE de cet exécutable par les deux règles du
-/// port `http_port`, sur tous les profils réseau. Les règles entrantes **de blocage** de cet
-/// exécutable (invite de Windows refusée) sont retirées aussi : un blocage l'emporte toujours
-/// sur une autorisation.
-pub fn pxe_add_script(exe: &str, http_port: u16) -> String {
-    let [udp, tcp] = pxe_rule_names(http_port);
-    let prefix = ps_quote(&format!("{PXE_RULE_PREFIX}*"));
-    let add = |name: &str, proto: &str, ports: &str| {
-        format!("New-NetFirewallRule -DisplayName {} -Direction Inbound -Action Allow -Protocol {proto} -LocalPort {ports} -Program $p -Profile Any | Out-Null", ps_quote(name))
-    };
-    format!(
-        "{} | Where-Object {{ $_.DisplayName -like {prefix} -or ($_.Direction -eq 'Inbound' -and $_.Action -eq 'Block') }} | Remove-NetFirewallRule; {}; {}",
-        filter_script(exe),
-        add(&udp, "UDP", "67,69,4011"),
-        add(&tcp, "TCP", &http_port.to_string())
-    )
-}
-
-/// Lit la sortie du script de détection.
-pub fn parse_rules(output: &str) -> Vec<FirewallRule> {
-    output
-        .lines()
-        .filter_map(|l| {
-            let f: Vec<&str> = l.trim_end_matches('\r').split('\t').collect();
-            (f.len() == 5 && !f[0].is_empty()).then(|| FirewallRule {
-                name: f[0].to_string(),
-                display: f[1].to_string(),
-                direction: f[2].to_string(),
-                action: f[3].to_string(),
-                enabled: f[4].eq_ignore_ascii_case("true"),
-            })
-        })
-        .collect()
-}
-
-/// Script encodé pour `-EncodedCommand` (UTF-16 little-endian en base64) : aucun
-/// problème de guillemets entre les deux processus.
-pub fn encode_command(script: &str) -> String {
-    use base64::Engine;
-    let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    base64::engine::general_purpose::STANDARD.encode(bytes)
-}
-
 #[cfg(windows)]
 mod sys {
     use super::*;
-    use std::os::windows::process::CommandExt;
-    use std::process::Command;
+    use windows::core::{Interface, IUnknown, BSTR, VARIANT};
+    use windows::Win32::Foundation::VARIANT_TRUE;
+    use windows::Win32::NetworkManagement::WindowsFirewall::{
+        INetFwPolicy2, INetFwRule, INetFwRules, NetFwPolicy2, NetFwRule, NET_FW_ACTION_ALLOW, NET_FW_IP_PROTOCOL_TCP, NET_FW_IP_PROTOCOL_UDP, NET_FW_PROFILE2_ALL, NET_FW_RULE_DIR_IN,
+    };
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::System::Ole::IEnumVARIANT;
+    use windows::Win32::System::Variant::{VT_DISPATCH, VT_UNKNOWN};
 
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    /// COM initialisé pour le fil courant le temps d'un appel (libéré seulement si
+    /// c'est cet appel qui l'a initialisé).
+    struct Com(bool);
 
-    fn powershell() -> Command {
-        let mut c = Command::new("powershell");
-        c.args(["-NoProfile", "-NonInteractive"]).creation_flags(CREATE_NO_WINDOW);
-        c
+    impl Com {
+        fn init() -> Self {
+            // SAFETY : appariée avec CoUninitialize dans Drop si elle a réussi.
+            Com(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
+        }
     }
 
-    pub fn is_elevated() -> bool {
-        // `net session` n'aboutit qu'avec les droits administrateur.
-        Command::new("net").arg("session").creation_flags(CREATE_NO_WINDOW).output().map(|o| o.status.success()).unwrap_or(false)
+    impl Drop for Com {
+        fn drop(&mut self) {
+            if self.0 {
+                // SAFETY : CoInitializeEx a réussi sur ce fil.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    fn err(e: windows::core::Error) -> String {
+        e.message()
+    }
+
+    fn rules() -> Result<INetFwRules, String> {
+        // SAFETY : objet COM créé et utilisé sur ce fil, COM initialisé par l'appelant.
+        unsafe {
+            let policy: INetFwPolicy2 = CoCreateInstance(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER).map_err(err)?;
+            policy.Rules().map_err(err)
+        }
+    }
+
+    /// Toutes les règles du pare-feu : (règle, programme).
+    fn list(rules: &INetFwRules) -> Result<Vec<(FirewallRule, String)>, String> {
+        let mut out = Vec::new();
+        // SAFETY : énumération COM standard ; chaque VARIANT reçu est un objet règle.
+        unsafe {
+            let en: IEnumVARIANT = rules._NewEnum().map_err(err)?.cast().map_err(err)?;
+            loop {
+                let mut v = [VARIANT::default()];
+                let mut got = 0u32;
+                let _ = en.Next(&mut v, &mut got);
+                if got == 0 {
+                    break;
+                }
+                // Chaque règle arrive en VT_DISPATCH (que `IUnknown::try_from` refuse) : on lit
+                // le pointeur d'objet, commun à VT_DISPATCH et VT_UNKNOWN.
+                let raw = v[0].as_raw();
+                let vt = raw.Anonymous.Anonymous.vt;
+                if vt != VT_DISPATCH.0 && vt != VT_UNKNOWN.0 {
+                    continue;
+                }
+                let ptr = raw.Anonymous.Anonymous.Anonymous.punkVal;
+                let Some(Ok(rule)) = IUnknown::from_raw_borrowed(&ptr).map(|u| u.cast::<INetFwRule>()) else { continue };
+                let app = expand_vars(&rule.ApplicationName().map(|b| b.to_string()).unwrap_or_default(), |v| std::env::var(v).ok());
+                let display = rule.Name().map(|b| b.to_string()).unwrap_or_default();
+                let direction = if rule.Direction().ok() == Some(NET_FW_RULE_DIR_IN) { "Inbound" } else { "Outbound" };
+                let action = if rule.Action().ok() == Some(NET_FW_ACTION_ALLOW) { "Allow" } else { "Block" };
+                let enabled = rule.Enabled().is_ok_and(|e| e == VARIANT_TRUE);
+                out.push((FirewallRule { name: display.clone(), display, direction: direction.into(), action: action.into(), enabled }, app));
+            }
+        }
+        Ok(out)
     }
 
     pub fn detect(exe: &Path) -> Result<Vec<FirewallRule>, String> {
-        let out = powershell().args(["-EncodedCommand", &encode_command(&detect_script(&plain_path(exe)))]).output().map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
-        }
-        Ok(parse_rules(&String::from_utf8_lossy(&out.stdout)))
+        let _com = Com::init();
+        let exe = plain_path(exe);
+        // Objets COM en variables locales : libérés avant `_com` (une valeur temporaire de
+        // l'expression finale le serait après, une fois COM fermé).
+        let rules = rules()?;
+        let mine = list(&rules)?.into_iter().filter(|(_, app)| same_program(app, &exe)).map(|(r, _)| r).collect();
+        Ok(mine)
     }
 
-    /// Exécute `script` avec les droits administrateur (fenêtre UAC si besoin).
-    fn run_admin(script: &str) -> std::io::Result<std::process::ExitStatus> {
-        if is_elevated() {
-            powershell().args(["-EncodedCommand", &encode_command(script)]).status()
-        } else {
-            // Une seule commande est élevée (fenêtre UAC), le script lui est transmis encodé.
-            let wrapper = format!(
-                "$p = Start-Process powershell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','{}'; exit $p.ExitCode",
-                encode_command(script)
-            );
-            powershell().args(["-EncodedCommand", &encode_command(&wrapper)]).status()
+    /// Supprime les règles de `exe` choisies par `wanted` (droits administrateur requis).
+    fn remove_where(rules: &INetFwRules, exe: &str, wanted: impl Fn(&FirewallRule) -> bool) -> Result<(), String> {
+        let all = list(rules)?;
+        for name in removable_names(&all, exe, wanted) {
+            let count = all.iter().filter(|(r, _)| r.display == name).count();
+            // Une suppression par règle portant ce nom (toutes sont à cet exécutable).
+            for _ in 0..count {
+                // SAFETY : appel COM synchrone.
+                unsafe { rules.Remove(&BSTR::from(name.as_str())) }.map_err(err)?;
+            }
         }
+        Ok(())
+    }
+
+    fn add_rule(rules: &INetFwRules, exe: &str, name: &str, protocol: i32, ports: &str) -> Result<(), String> {
+        // SAFETY : objet règle créé, rempli puis ajouté sur ce fil.
+        unsafe {
+            let r: INetFwRule = CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER).map_err(err)?;
+            r.SetName(&BSTR::from(name)).map_err(err)?;
+            r.SetApplicationName(&BSTR::from(exe)).map_err(err)?;
+            r.SetProtocol(protocol).map_err(err)?;
+            r.SetLocalPorts(&BSTR::from(ports)).map_err(err)?;
+            r.SetDirection(NET_FW_RULE_DIR_IN).map_err(err)?;
+            r.SetAction(NET_FW_ACTION_ALLOW).map_err(err)?;
+            r.SetProfiles(NET_FW_PROFILE2_ALL.0).map_err(err)?;
+            r.SetEnabled(VARIANT_TRUE).map_err(err)?;
+            rules.Add(&r).map_err(err)
+        }
+    }
+
+    /// Instance administrateur : retire toutes les règles de cet exécutable.
+    pub fn admin_remove() -> Result<(), String> {
+        let _com = Com::init();
+        let exe = plain_path(&std::env::current_exe().map_err(|e| e.to_string())?);
+        let rules = rules()?;
+        let result = remove_where(&rules, &exe, |_| true);
+        result
+    }
+
+    /// Instance administrateur : remplace les règles du PXE de cet exécutable par celles
+    /// du port `http_port`, sur tous les profils réseau.
+    pub fn admin_pxe(http_port: u16) -> Result<(), String> {
+        let _com = Com::init();
+        let exe = plain_path(&std::env::current_exe().map_err(|e| e.to_string())?);
+        let rules = rules()?;
+        remove_where(&rules, &exe, pxe_stale)?;
+        let [udp, tcp] = pxe_rule_names(http_port);
+        add_rule(&rules, &exe, &udp, NET_FW_IP_PROTOCOL_UDP.0, "67,69,4011")?;
+        let result = add_rule(&rules, &exe, &tcp, NET_FW_IP_PROTOCOL_TCP.0, &http_port.to_string());
+        result
     }
 
     pub fn ensure_pxe(exe: &Path, http_port: u16) -> Result<bool, String> {
         if detect(exe).is_ok_and(|r| pxe_ready(&r, http_port)) {
             return Ok(false);
         }
-        match run_admin(&pxe_add_script(&plain_path(exe), http_port)) {
-            Ok(s) if s.success() && detect(exe).is_ok_and(|r| pxe_ready(&r, http_port)) => Ok(true),
-            Ok(_) => Err("règles non créées (droits refusés ?)".into()),
-            Err(e) => Err(e.to_string()),
+        crate::admin_task::run(&crate::admin_task::Task::FirewallPxe(http_port))?;
+        if detect(exe).is_ok_and(|r| pxe_ready(&r, http_port)) {
+            Ok(true)
+        } else {
+            Err("règles non créées".into())
         }
     }
 
     pub fn remove(exe: &Path) -> RemoveOutcome {
-        let status = run_admin(&remove_script(&plain_path(exe)));
-        match status {
-            // Refus de l'UAC : Start-Process échoue, PowerShell sort en erreur.
-            Ok(s) if !s.success() => RemoveOutcome::Denied,
-            Ok(_) => match detect(exe) {
+        match crate::admin_task::run(&crate::admin_task::Task::FirewallRemove) {
+            Err(e) if e == rusty_core::elevate::CANCELLED => RemoveOutcome::Denied,
+            Err(e) => RemoveOutcome::Failed(e),
+            Ok(()) => match detect(exe) {
                 Ok(left) if left.is_empty() => RemoveOutcome::Removed,
                 Ok(left) => RemoveOutcome::Remaining(left.len()),
                 Err(e) => RemoveOutcome::Failed(e),
             },
-            Err(e) => RemoveOutcome::Failed(e.to_string()),
         }
     }
 }
@@ -206,9 +277,6 @@ mod sys {
 #[cfg(not(windows))]
 mod sys {
     use super::*;
-    pub fn is_elevated() -> bool {
-        false
-    }
     pub fn detect(_exe: &Path) -> Result<Vec<FirewallRule>, String> {
         Ok(vec![])
     }
@@ -219,6 +287,10 @@ mod sys {
         Ok(false)
     }
 }
+
+/// Actions de l'instance administrateur (voir `admin_task`).
+#[cfg(windows)]
+pub use sys::{admin_pxe, admin_remove};
 
 /// Crée les règles du PXE si elles manquent (fenêtre UAC) ; `Ok(true)` si elles viennent
 /// d'être créées. Hors Windows : rien (voir `server::pxe::host`).
@@ -243,53 +315,64 @@ pub const SUPPORTED: bool = cfg!(windows);
 mod tests {
     use super::*;
 
-    #[test]
-    fn rules_are_parsed_from_tab_separated_lines() {
-        let out = "{AB-1}\trusty_share.exe\tInbound\tAllow\tTrue\r\nTCP Query User{X}C:\\a\\rusty_share.exe\trusty_share.exe\tInbound\tBlock\tFalse\r\nligne invalide\r\n\r\n";
-        let rules = parse_rules(out);
-        assert_eq!(rules.len(), 2);
-        assert_eq!(rules[0], FirewallRule { name: "{AB-1}".into(), display: "rusty_share.exe".into(), direction: "Inbound".into(), action: "Allow".into(), enabled: true });
-        assert!(!rules[1].enabled && rules[1].action == "Block");
-        assert!(parse_rules("").is_empty());
+    fn rule(display: &str, direction: &str, action: &str) -> FirewallRule {
+        FirewallRule { name: display.into(), display: display.into(), direction: direction.into(), action: action.into(), enabled: true }
     }
 
     #[test]
-    fn pxe_rules_are_checked_and_created_for_this_program_only() {
-        let rule = |display: &str, action: &str| FirewallRule { name: "x".into(), display: display.into(), direction: "Inbound".into(), action: action.into(), enabled: true };
+    fn pxe_rules_are_checked_for_this_port() {
         let [udp, tcp] = pxe_rule_names(8069);
-        assert!(pxe_ready(&[rule(&udp, "Allow"), rule(&tcp, "Allow")], 8069));
-        assert!(!pxe_ready(&[rule(&udp, "Allow"), rule(&tcp, "Allow")], 8070), "port changé : règle à recréer");
-        assert!(!pxe_ready(&[rule(&udp, "Allow")], 8069));
-        let s = pxe_add_script(r"C:\o'k\rusty_share.exe", 8069);
-        assert!(s.starts_with(r"$p = 'C:\o''k\rusty_share.exe';"), "{s}");
-        assert!(s.contains("-Protocol UDP -LocalPort 67,69,4011 -Program $p -Profile Any") && s.contains("-Protocol TCP -LocalPort 8069 -Program $p"), "{s}");
+        let allow = |n: &str| rule(n, "Inbound", "Allow");
+        assert!(pxe_ready(&[allow(&udp), allow(&tcp)], 8069));
+        assert!(!pxe_ready(&[allow(&udp), allow(&tcp)], 8070), "port changé : règle à recréer");
+        assert!(!pxe_ready(&[allow(&udp)], 8069));
     }
 
     #[test]
-    fn exe_path_cannot_break_out_of_the_powershell_string() {
-        assert_eq!(ps_quote("C:\\Users\\o'brien\\app.exe"), "'C:\\Users\\o''brien\\app.exe'");
-        let s = remove_script("C:\\x'; Remove-NetFirewallRule -All; '");
-        // L'apostrophe injectée est doublée : tout le chemin reste une seule chaîne.
-        assert!(s.starts_with("$p = 'C:\\x''; Remove-NetFirewallRule -All; ''';"));
+    fn stale_rules_before_pxe_creation() {
+        assert!(pxe_stale(&rule("Rusty Share PXE (TCP 8070)", "Inbound", "Allow")));
+        assert!(pxe_stale(&rule("rusty_share.exe", "Inbound", "Block")));
+        assert!(!pxe_stale(&rule("rusty_share.exe", "Inbound", "Allow")));
+        assert!(!pxe_stale(&rule("rusty_share.exe", "Outbound", "Block")));
     }
 
     #[test]
-    fn scripts_filter_on_the_exact_program_only() {
-        let s = remove_script("C:\\app.exe");
-        assert!(s.contains("-ieq $p") && !s.contains("-like") && !s.contains("-All"));
-        assert!(s.ends_with("Remove-NetFirewallRule"));
-        assert!(detect_script("C:\\app.exe").contains("ForEach-Object"));
+    fn only_names_owned_by_this_program_are_removed() {
+        let exe = r"C:\Apps\rusty_share.exe";
+        let rules = vec![
+            (rule("rusty_share.exe", "Inbound", "Allow"), r"c:\apps\RUSTY_SHARE.exe".to_string()),
+            (rule("rusty_share.exe", "Inbound", "Allow"), exe.to_string()),
+            // Même nom porté par un autre programme : ce nom n'est jamais supprimé.
+            (rule("Partagé", "Inbound", "Allow"), exe.to_string()),
+            (rule("Partagé", "Inbound", "Allow"), r"C:\Autre\autre.exe".to_string()),
+            (rule("Autre", "Inbound", "Allow"), r"C:\Autre\autre.exe".to_string()),
+        ];
+        assert_eq!(removable_names(&rules, exe, |_| true), vec!["rusty_share.exe".to_string()]);
+        assert!(removable_names(&rules, exe, pxe_stale).is_empty());
     }
 
     #[test]
-    fn encoded_command_is_utf16_base64() {
-        // « a » en UTF-16LE = 61 00 -> "YQA=".
-        assert_eq!(encode_command("a"), "YQA=");
+    fn rule_program_variables_are_expanded() {
+        let env = |v: &str| (v.eq_ignore_ascii_case("SystemRoot")).then(|| r"C:\Windows".to_string());
+        assert_eq!(expand_vars(r"%SystemRoot%\system32\svchost.exe", env), r"C:\Windows\system32\svchost.exe");
+        assert_eq!(expand_vars(r"%Inconnue%\a.exe", env), r"%Inconnue%\a.exe");
+        assert_eq!(expand_vars("100%", env), "100%");
+        assert_eq!(expand_vars(r"C:\a.exe", env), r"C:\a.exe");
     }
 
     #[test]
     fn verbatim_prefix_is_removed() {
         assert_eq!(plain_path(Path::new(r"\\?\C:\app.exe")), r"C:\app.exe");
         assert_eq!(plain_path(Path::new(r"C:\app.exe")), r"C:\app.exe");
+    }
+
+    /// Machine réelle : lecture du pare-feu par COM, sans droits ; Windows a des règles
+    /// pour ses propres services (svchost).
+    #[cfg(windows)]
+    #[test]
+    fn real_firewall_is_readable() {
+        let rules = detect(Path::new(r"C:\Windows\System32\svchost.exe")).unwrap();
+        assert!(!rules.is_empty());
+        assert!(rules.iter().all(|r| !r.display.is_empty() && (r.direction == "Inbound" || r.direction == "Outbound")));
     }
 }
