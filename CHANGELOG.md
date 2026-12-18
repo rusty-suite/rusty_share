@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.13.0] - 2026-12-19
+
 ### Ajouté
 - Accès : le lien de connexion sans mot de passe de chaque clé reste visible et se copie à tout moment, dans l'application (onglet Accès) comme dans la page d'administration web, avec l'adresse par laquelle on joint le serveur. « Nouveau lien » le remplace et révoque l'ancien. Une clé créée avant cette version n'a que son empreinte : son lien ne peut pas être réaffiché, un nouveau lien s'en charge.
 - Accès (application) : bouton « Changer le mot de passe » sur chaque compte. Le droit sur chaque partage reste réglable sur la carte du compte.
