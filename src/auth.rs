@@ -40,18 +40,19 @@ pub fn key_hash(key: &str) -> String {
 }
 
 /// Adresse de connexion par lien : `<adresse du serveur>key/<clé>` (l'adresse se termine par `/`).
-/// La clé en clair n'est jamais journalisée ni enregistrée : seule son empreinte l'est.
+/// La clé en clair n'est jamais journalisée.
 pub fn connection_link(base_url: &str, key: &str) -> String {
     format!("{}/key/{key}", base_url.trim_end_matches('/'))
 }
 
 /// Génère une nouvelle clé pour `label` et révoque l'ancienne (l'empreinte est remplacée).
-/// Renvoie la clé en clair, à montrer une seule fois ; `None` si l'étiquette n'existe pas.
+/// Renvoie la clé en clair ; `None` si l'étiquette n'existe pas.
 pub fn regenerate_key(cfg: &mut Config, label: &str) -> Option<String> {
     let k = cfg.keys.iter_mut().find(|k| k.label == label)?;
-    let key = random_token();
-    k.key_hash = key_hash(&key);
-    Some(key)
+    let fresh = AccessKey::generate(label);
+    k.key_hash = fresh.key_hash;
+    k.key = fresh.key.clone();
+    Some(fresh.key)
 }
 
 /// Comparaison en temps constant (évite de révéler le préfixe correct par la durée).
@@ -181,7 +182,7 @@ mod tests {
     #[test]
     fn regenerated_key_revokes_the_old_one() {
         let old = random_token();
-        let mut cfg = Config { keys: vec![AccessKey { label: "tablette".into(), key_hash: key_hash(&old), rights: Default::default() }], ..Default::default() };
+        let mut cfg = Config { keys: vec![AccessKey { label: "tablette".into(), key_hash: key_hash(&old), key: old.clone(), rights: Default::default() }], ..Default::default() };
         let new = regenerate_key(&mut cfg, "tablette").unwrap();
         assert_ne!(old, new);
         assert_eq!(login_key(&cfg, &old), None);
@@ -195,7 +196,7 @@ mod tests {
         let k = random_token();
         assert_eq!(k.len(), 43);
         assert_ne!(k, random_token());
-        let cfg = Config { keys: vec![AccessKey { label: "tablette".into(), key_hash: key_hash(&k), rights: Default::default() }], ..Default::default() };
+        let cfg = Config { keys: vec![AccessKey { label: "tablette".into(), key_hash: key_hash(&k), key: k.clone(), rights: Default::default() }], ..Default::default() };
         assert_eq!(login_key(&cfg, &k), Some(Who::Key { label: "tablette".into() }));
         assert_eq!(login_key(&cfg, "mauvaise"), None);
     }

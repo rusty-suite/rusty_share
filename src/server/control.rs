@@ -1,8 +1,8 @@
 //! Demandes d'arrêt ou de redémarrage venues de la page d'administration web.
 //!
-//! Le serveur tourne dans l'application de bureau : c'est elle qui l'arrête et le relance.
-//! La page web dépose une demande ici ; l'application la lit (elle est réveillée par `wake`)
-//! et l'exécute. Rien n'est exécuté par la requête web elle-même.
+//! Le serveur tourne dans l'application de bureau ou en service (`serve.rs`) : c'est elle,
+//! ou le fil principal du service, qui l'arrête et le relance. La page web dépose une
+//! demande ici ; le propriétaire du serveur la lit (il est réveillé par `wake`) et l'exécute. Rien n'est exécuté par la requête web elle-même.
 
 use std::sync::{Arc, Mutex};
 

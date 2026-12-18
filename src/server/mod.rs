@@ -15,6 +15,7 @@ pub mod licenses;
 pub mod mdns;
 mod preview;
 pub mod pxe;
+mod redirect;
 pub mod tls;
 mod trash;
 pub mod web;
@@ -170,7 +171,11 @@ impl Server {
                 });
                 let result = match tls {
                     Some(t) => match axum_server::tls_rustls::RustlsConfig::from_pem(t.cert_pem.into_bytes(), t.key_pem.into_bytes()).await {
-                        Ok(rc) => axum_server::bind_rustls(addr, rc).handle(h).serve(app).await,
+                        // Le HTTP en clair reçu sur le port HTTPS est redirigé (voir `redirect`).
+                        Ok(rc) => {
+                            let acceptor = axum_server::tls_rustls::RustlsAcceptor::new(rc).acceptor(redirect::HttpToHttps);
+                            axum_server::bind(addr).acceptor(acceptor).handle(h).serve(app).await
+                        }
                         Err(e) => Err(e),
                     },
                     None => axum_server::bind(addr).handle(h).serve(app).await,
