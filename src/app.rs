@@ -62,8 +62,9 @@ pub struct Forms {
     pub password: String,
     pub admin: bool,
     pub key_label: String,
-    /// Clé tout juste créée : montrée une seule fois.
-    pub new_key: Option<(String, String)>,
+    /// Compte dont le mot de passe est en cours de changement, et la saisie.
+    pub password_for: Option<String>,
+    pub new_password: String,
     /// Lecteurs détectés cochés pour un partage groupé.
     pub drives_checked: std::collections::BTreeSet<PathBuf>,
     pub port: String,
@@ -139,16 +140,44 @@ impl App {
         args_rx: Receiver<Vec<String>>,
         rolled_back: Option<String>,
     ) -> Self {
-        ui_kit::install(&cc.egui_ctx);
+        let mut app = Self::build(cc.egui_ctx.clone(), lang, work_dir, settings, args_rx, rolled_back, true);
+        // Partage démarré à l'ouverture, sauf s'il tourne déjà en service (même port).
+        if app.settings.autostart && !app.service_running() {
+            app.start_server(0.0);
+        }
+        if app.cfg().iso.pxe.auto_start {
+            app.start_pxe();
+        }
+        app
+    }
+
+    /// Application sans fenêtre pour les tests d'interface simulés : rien n'est lancé en
+    /// arrière-plan (réseau, signature, serveur).
+    #[cfg(test)]
+    pub fn for_tests(work_dir: PathBuf, lang: Lang) -> Self {
+        let (_tx, rx) = mpsc::channel();
+        Self::build(egui::Context::default(), lang, work_dir, Settings::default(), rx, None, false)
+    }
+
+    /// Contexte egui de l'application (tests d'interface simulés).
+    #[cfg(test)]
+    pub fn ctx_for_tests(&self) -> egui::Context {
+        self.ctx.clone()
+    }
+
+    /// État initial commun : `background` lance les vérifications en arrière-plan
+    /// (connexion Internet, signature de l'exécutable).
+    fn build(ctx: egui::Context, lang: Lang, work_dir: PathBuf, settings: Settings, args_rx: Receiver<Vec<String>>, rolled_back: Option<String>, background: bool) -> Self {
+        ui_kit::install(&ctx);
         let tr = lang.clone();
-        ui_kit::set_texts(&cc.egui_ctx, ui_kit::KitTexts::from_lookup(|k| tr.t(k)));
+        ui_kit::set_texts(&ctx, ui_kit::KitTexts::from_lookup(|k| tr.t(k)));
         let mut logo = Logo::new(LogoAnim::Scan);
         logo.play_launch(0.0);
         let (config, config_backup) = Config::load_checked(&work_dir);
         let port = config.server.port.to_string();
         let web = [config.web.max_upload_mb, config.web.zip_max_mb, config.web.zip_max_entries, config.web.trash_days].map(|v| v.to_string());
         let mut app = Self {
-            ctx: cc.egui_ctx.clone(),
+            ctx,
             remote: None,
             show_remote_warning: false,
             remote_ack: false,
@@ -168,11 +197,11 @@ impl App {
             show_about: false,
             key_help: ui_kit::KeyHelp::default(),
             signature: ui_kit::SignatureBadge::Checking,
-            signature_rx: Some(spawn_signature_check()),
+            signature_rx: background.then(spawn_signature_check),
             show_settings: false,
             show_update: false,
             online: None,
-            net_rx: Some(rusty_core::net::check_in_background(user_agent())),
+            net_rx: background.then(|| rusty_core::net::check_in_background(user_agent())),
             lang_rx: None,
             update: None,
             update_rx: None,
@@ -195,13 +224,6 @@ impl App {
         if let Some(v) = rolled_back {
             let text = app.lang.tf("kit.update_restored_text", &[("version", &v)]);
             app.toasts.push(Tone::Warning, app.lang.t("kit.update_restored"), text);
-        }
-        // Partage démarré à l'ouverture, sauf s'il tourne déjà en service (même port).
-        if app.settings.autostart && !app.service_running() {
-            app.start_server(0.0);
-        }
-        if app.cfg().iso.pxe.auto_start {
-            app.start_pxe();
         }
         app
     }
@@ -381,6 +403,17 @@ impl App {
 
     /// Le partage tourne-t-il en service (fichier d'état récent) ? La fenêtre ne lance alors
     /// pas un second serveur sur le même port.
+    /// Adresse du serveur en marche (fenêtre ou service), pour les liens de connexion.
+    pub fn base_url(&self) -> Option<String> {
+        if let Some(s) = &self.server {
+            return s.info.urls.first().cloned();
+        }
+        match self.service.as_ref().and_then(|c| c.state()) {
+            Some(rusty_server::service::State::Running(st)) => st.urls.first().cloned(),
+            _ => None,
+        }
+    }
+
     pub fn service_running(&self) -> bool {
         rusty_server::service::Service::current(APP_ID, APP_NAME, &self.work_dir).is_some_and(|s| matches!(s.state(), rusty_server::service::State::Running(_)))
     }
@@ -458,6 +491,25 @@ impl App {
         }
     }
 
+    /// Bouton du haut : arrête ce qui tourne (service ou serveur de la fenêtre), sinon
+    /// démarre le service s'il est installé, ou le serveur de la fenêtre.
+    fn toggle_server(&mut self, now: f64, service_running: bool, service_installed: bool) {
+        use rusty_server::service::Action;
+        if service_running {
+            if let Some(c) = self.service.as_mut() {
+                c.run(Action::Stop);
+            }
+        } else if self.server.is_some() {
+            self.stop_server_async(now, false);
+        } else if service_installed {
+            if let Some(c) = self.service.as_mut() {
+                c.run(Action::Start);
+            }
+        } else {
+            self.start_server(now);
+        }
+    }
+
     pub fn stop_server(&mut self) {
         // La redirection du routeur est retirée avant l'arrêt : aucune trace après la fermeture.
         if let Some(m) = self.remote.take() {
@@ -482,6 +534,8 @@ impl App {
                 Action::Install => "service.installed",
                 Action::Restart => "service.restarted",
                 Action::Uninstall => "service.removed",
+                Action::Stop => "service.stopped_done",
+                Action::Start => "service.started",
             };
             match result {
                 Ok(()) => self.toasts.push(Tone::Success, self.lang.t(key), String::new()),
@@ -814,9 +868,17 @@ impl eframe::App for App {
             self.save_settings();
         }
         let title = labels[selected.min(labels.len() - 1)].clone();
-        let running = self.server.is_some();
-        let busy = self.busy.is_some();
-        let (label, kind) = if matches!(self.busy, Some(Busy::Starting(_))) {
+        // Le serveur tourne soit dans cette fenêtre, soit en service (« Démarrer avec
+        // l'ordinateur ») : le bouton du haut arrête et démarre l'un ou l'autre.
+        let service_state = self.service.as_ref().and_then(|c| c.state()).cloned();
+        let service_running = matches!(service_state, Some(rusty_server::service::State::Running(_)));
+        let service_installed = matches!(service_state, Some(rusty_server::service::State::Running(_) | rusty_server::service::State::Stopped));
+        let service_busy = self.service.as_ref().is_some_and(|c| c.busy());
+        let running = self.server.is_some() || service_running;
+        let busy = self.busy.is_some() || service_busy;
+        let (label, kind) = if service_busy {
+            (self.lang.t("service.working"), ui_kit::ButtonKind::Secondary)
+        } else if matches!(self.busy, Some(Busy::Starting(_))) {
             (self.lang.t("server.starting"), ui_kit::ButtonKind::Secondary)
         } else if matches!(self.busy, Some(Busy::Stopping(..))) {
             (self.lang.t("server.stopping"), ui_kit::ButtonKind::Secondary)
@@ -834,14 +896,20 @@ impl eframe::App for App {
                 ui.spinner();
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
             }
-            let (color, text) = if running { (ui_kit::tokens::SUCCESS, self.lang.t("server.running")) } else { (ui_kit::tokens::TEXT_MUTED, self.lang.t("server.stopped")) };
+            let (color, text) = if service_running {
+                (ui_kit::tokens::SUCCESS, self.lang.t("service.running_short"))
+            } else if running {
+                (ui_kit::tokens::SUCCESS, self.lang.t("server.running"))
+            } else {
+                (ui_kit::tokens::TEXT_MUTED, self.lang.t("server.stopped"))
+            };
             ui.label(ui_kit::Text::Label.rich(text).color(color));
         });
         if a != ui_kit::ChromeAction::None {
             action = a;
         }
         if toggle {
-            if running { self.stop_server_async(now, false) } else { self.start_server(now) }
+            self.toggle_server(now, service_running, service_installed);
         }
         match action {
             ui_kit::ChromeAction::Settings => self.show_settings = true,

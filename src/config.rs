@@ -88,10 +88,24 @@ pub struct Account {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccessKey {
     pub label: String,
-    /// Empreinte SHA-256 (hexadécimal) de la clé.
+    /// Empreinte SHA-256 (hexadécimal) de la clé : seule valeur utilisée pour la connexion.
     pub key_hash: String,
+    /// Clé en clair, conservée pour pouvoir revoir et recopier le lien de connexion. Le lien
+    /// est fait pour être transmis ; le fichier de configuration reste dans le dossier de
+    /// données de l'ordinateur serveur, et qui peut le lire peut déjà en changer les clés.
+    /// Vide pour une clé créée avant la version 0.13 : « Nouveau lien » en refait une.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
     #[serde(default)]
     pub rights: BTreeMap<String, Right>,
+}
+
+impl AccessKey {
+    /// Nouvelle clé aléatoire pour `label`, sans droit.
+    pub fn generate(label: &str) -> Self {
+        let key = crate::auth::random_token();
+        Self { label: label.to_string(), key_hash: crate::auth::key_hash(&key), key, rights: Default::default() }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
