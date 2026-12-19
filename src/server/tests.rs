@@ -67,7 +67,7 @@ fn start() -> Fixture {
                 rights: [("docs".to_string(), Right::ReadWrite)].into(),
             },
         ],
-        keys: vec![AccessKey { label: "tablette".into(), key_hash: auth::key_hash(&key), rights: [("docs".to_string(), Right::ReadWrite)].into() }],
+        keys: vec![AccessKey { label: "tablette".into(), key_hash: auth::key_hash(&key), key: key.clone(), rights: [("docs".to_string(), Right::ReadWrite)].into() }],
         server: ServerSettings { port, https: false, machine_name: String::new(), lan: false, interface: String::new() },
         web: Default::default(),
         remote: Default::default(),
@@ -796,4 +796,68 @@ fn account_space_two_factor_and_notifications() {
     let k = a.get(&format!("{}/key/{}", f.base, f.key)).call().unwrap();
     let kc = k.header("set-cookie").unwrap().split(';').next().unwrap().to_string();
     assert_eq!(status(a.get(&format!("{}/account", f.base)).set("Cookie", &kc).call()), 403);
+}
+
+/// Connexion depuis un autre appareil du réseau (adresse IP du PC, pas 127.0.0.1) : la
+/// session doit s'ouvrir et la page d'accueil montrer les partages.
+#[test]
+fn login_works_through_the_lan_address() {
+    let Some(ip) = super::local_ips().into_iter().next() else {
+        eprintln!("pas d'adresse réseau : test sauté");
+        return;
+    };
+    let mut f = start();
+    // Serveur relancé ouvert sur le réseau (l'ancien est arrêté pour libérer son port).
+    if let Some(s) = f.server.take() {
+        s.stop();
+    }
+    f.cfg.write().unwrap().server.lan = true;
+    let texts = crate::lang::load(&f.data, "EN_en");
+    f.server = Some(Server::start(f.cfg.clone(), f.data.clone(), texts).expect("démarrage sur le réseau"));
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let port = f.cfg.read().unwrap().server.port;
+    let base = format!("http://{ip}:{port}");
+    let page = agent().get(&format!("{base}/")).call().expect("page de connexion par l'IP");
+    assert_eq!(page.status(), 200);
+    let r = agent().post(&format!("{base}/login")).send_form(&[("user", "anna"), ("password", "motdepasse-anna")]).expect("connexion");
+    let cookie = r.header("set-cookie").expect("cookie de session").split(';').next().unwrap().to_string();
+    let home = agent().get(&format!("{base}/")).set("Cookie", &cookie).call().unwrap().into_string().unwrap();
+    assert!(home.contains("/files/docs/"), "connecté : partages visibles");
+}
+
+/// En HTTPS, une adresse tapée sans `https://` (cas courant avec une IP) arrive en HTTP
+/// en clair sur le port TLS : le serveur doit rediriger au lieu de couper la connexion.
+#[test]
+fn plain_http_on_the_https_port_is_redirected() {
+    use std::io::{Read, Write};
+    let mut f = start();
+    // Arrêt réel de l'ancien serveur : il libère son port.
+    if let Some(s) = f.server.take() {
+        s.stop();
+    }
+    f.cfg.write().unwrap().server.https = true;
+    let texts = crate::lang::load(&f.data, "EN_en");
+    f.server = Some(Server::start(f.cfg.clone(), f.data.clone(), texts).expect("démarrage HTTPS"));
+    let port = f.cfg.read().unwrap().server.port;
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+    write!(s, "GET /files/docs/ HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    let _ = s.read_to_string(&mut answer);
+    assert!(answer.starts_with("HTTP/1.1 301"), "redirection : {answer}");
+    assert!(answer.contains(&format!("Location: https://127.0.0.1:{port}/files/docs/")), "{answer}");
+}
+
+/// Page d'administration : le lien de connexion de chaque clé reste visible, avec l'adresse
+/// par laquelle l'administrateur joint le serveur.
+#[test]
+fn admin_page_shows_the_key_link() {
+    let f = start();
+    let chef = login(&f, "chef", "motdepasse-chef").unwrap();
+    let page = agent().get(&format!("{}/admin", f.base)).set("Cookie", &chef).call().unwrap().into_string().unwrap();
+    assert!(page.contains(&format!("{}/key/{}", f.base, f.key)), "lien complet visible");
+    assert!(page.contains("value=\"renew\""), "bouton Nouveau lien");
+    // Un en-tête Host piégé n'entre pas dans la page.
+    let page = agent().get(&format!("{}/admin", f.base)).set("Cookie", &chef).set("Host", "evil\"><script>").call().map(|r| r.into_string().unwrap()).unwrap_or_default();
+    assert!(!page.contains("<script>"));
 }

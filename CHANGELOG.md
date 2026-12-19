@@ -8,6 +8,17 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.13.0] - 2026-12-19
+
+### Ajouté
+- Accès : le lien de connexion sans mot de passe de chaque clé reste visible et se copie à tout moment, dans l'application (onglet Accès) comme dans la page d'administration web, avec l'adresse par laquelle on joint le serveur. « Nouveau lien » le remplace et révoque l'ancien. Une clé créée avant cette version n'a que son empreinte : son lien ne peut pas être réaffiché, un nouveau lien s'en charge.
+- Accès (application) : bouton « Changer le mot de passe » sur chaque compte. Le droit sur chaque partage reste réglable sur la carte du compte.
+- Serveur en service (« Démarrer avec l'ordinateur ») : le bouton du haut l'arrête et le redémarre, et l'état affiche « En marche (service) ». Avant, la fenêtre indiquait « Arrêté » sans permettre d'arrêter le serveur.
+
+### Corrigé
+- Connexion par l'adresse IP : en HTTPS, une adresse tapée sans `https://` (ce que font les navigateurs pour une IP) arrivait en HTTP sur le port chiffré et la connexion était coupée. Le serveur répond maintenant par une redirection vers la même adresse en `https://`.
+- Mode service : les boutons « Arrêter » et « Redémarrer » de la page d'administration web étaient sans effet ; ils arrêtent ou relancent maintenant le service.
+
 ## [0.12.2] - 2026-12-14
 
 ### Corrigé

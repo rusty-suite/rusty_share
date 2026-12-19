@@ -160,9 +160,15 @@ fn apply_inner(cfg: &mut Config, actor: &str, form: &HashMap<String, String>, ki
             if cfg.keys.iter().any(|k| k.label == id) {
                 return Err(AdminError::Exists);
             }
-            let key = auth::random_token();
-            cfg.keys.push(AccessKey { label: id.to_string(), key_hash: auth::key_hash(&key), rights: Default::default() });
+            let k = AccessKey::generate(id);
+            let key = k.key.clone();
+            cfg.keys.push(k);
             Ok(Applied { new_key: Some(key), audit: format!("clé d'accès créée : {id}") })
+        }
+        // Nouveau lien : l'ancien cesse de fonctionner (clé perdue, ou créée avant 0.13).
+        ("key", "renew") => {
+            let key = auth::regenerate_key(cfg, id).ok_or(AdminError::Invalid)?;
+            Ok(Applied { new_key: Some(key), audit: format!("nouveau lien pour la clé : {id}") })
         }
         ("key", "save") => {
             let rights = rights_from(cfg, form);
@@ -257,6 +263,14 @@ struct AdminQuery {
     m: Option<String>,
 }
 
+/// Début des liens de connexion : l'adresse par laquelle l'administrateur joint le serveur
+/// (en-tête `Host`, vérifié), donc une adresse qui fonctionne depuis le réseau.
+fn link_base(st: &AppState, headers: &HeaderMap) -> String {
+    let scheme = if st.https { "https" } else { "http" };
+    let host = headers.get(axum::http::header::HOST).and_then(|h| h.to_str().ok()).filter(|h| super::redirect::valid_host(h)).unwrap_or("localhost");
+    format!("{scheme}://{host}/")
+}
+
 async fn admin(State(st): St, headers: HeaderMap, Query(q): Query<AdminQuery>) -> Response {
     let (_, session) = match admin_only(&st, &headers) {
         Ok(a) => a,
@@ -264,6 +278,7 @@ async fn admin(State(st): St, headers: HeaderMap, Query(q): Query<AdminQuery>) -
     };
     let cfg = st.config();
     let token = csrf(&session);
+    let base = link_base(&st, &headers);
     let share_names: Vec<&str> = cfg.shares.iter().map(|s| s.name.as_str()).collect();
     let head: String = share_names.iter().map(|s| format!("<th>{}</th>", esc(s))).collect();
     let (mut forms, mut n) = (String::new(), 0);
@@ -279,9 +294,11 @@ async fn admin(State(st): St, headers: HeaderMap, Query(q): Query<AdminQuery>) -
             Some(admin) => format!("<td>{}</td>", role_select(&st, admin, &f)),
             None => format!("<td class=\"muted\">{}</td>", esc(&st.t("web.key"))),
         };
+        // Clé : « Nouveau lien » en plus (révoque l'ancien).
+        let renew = if kind == "key" { format!("<button class=\"alt\" form=\"{f}\" name=\"action\" value=\"renew\">{}</button> ", esc(&st.t("web.new_link"))) } else { String::new() };
         let cells: String = share_names.iter().map(|s| format!("<td>{}</td>", right_select(&st, &format!("r:{s}"), rights.get(*s).copied().unwrap_or_default(), &f))).collect();
         format!(
-            "<tr><td>{label}</td>{role_cell}{cells}<td><button form=\"{f}\" name=\"action\" value=\"save\">{}</button> <button class=\"alt\" form=\"{f}\" name=\"action\" value=\"remove\">{}</button></td></tr>",
+            "<tr><td>{label}</td>{role_cell}{cells}<td><button form=\"{f}\" name=\"action\" value=\"save\">{}</button> {renew}<button class=\"alt\" form=\"{f}\" name=\"action\" value=\"remove\">{}</button></td></tr>",
             esc(&st.t("web.save")),
             esc(&st.t("web.remove"))
         )
@@ -291,7 +308,13 @@ async fn admin(State(st): St, headers: HeaderMap, Query(q): Query<AdminQuery>) -
         rows.push_str(&row("account", &a.user, esc(&a.user), Some(a.admin), &a.rights));
     }
     for k in &cfg.keys {
-        rows.push_str(&row("key", &k.label, esc(&k.label), None, &k.rights));
+        // Lien de connexion visible et sélectionnable (à recopier pour la personne).
+        let link = if k.key.is_empty() {
+            format!("<br><span class=\"muted\">{}</span>", esc(&st.t("web.key_no_link")))
+        } else {
+            format!("<br><input readonly size=\"40\" aria-label=\"{}\" value=\"{}\">", esc(&st.t("web.key_link")), esc(&auth::connection_link(&base, &k.key)))
+        };
+        rows.push_str(&row("key", &k.label, format!("{}{link}", esc(&k.label)), None, &k.rights));
     }
 
     // Partages : ceux du bureau ne se gèrent que dans l'application ; ceux créés ici se retirent ici.
@@ -412,12 +435,11 @@ async fn admin_post(State(st): St, headers: HeaderMap, Form(form): Form<HashMap<
                 }
             }
             if let Some(key) = applied.new_key {
-                // La clé n'est montrée qu'une fois : seule son empreinte est conservée.
                 let body = format!(
-                    "<h1>{}</h1><div class=\"card\"><p>{}</p><p><code>/key/{}</code></p></div><p><a href=\"/admin\">{}</a></p>",
+                    "<h1>{}</h1><div class=\"card\"><p>{}</p><p><input readonly size=\"60\" value=\"{}\"></p></div><p><a href=\"/admin\">{}</a></p>",
                     esc(&st.t("web.key_created")),
                     esc(&st.t("web.key_once")),
-                    esc(&key),
+                    esc(&auth::connection_link(&link_base(&st, &headers), &key)),
                     esc(&st.t("web.back"))
                 );
                 return page(&st, &st.t("web.key_created"), &body).into_response();
@@ -566,6 +588,13 @@ mod tests {
         let key = a.new_key.expect("clé montrée une fois");
         assert!(!a.audit.contains(&key));
         assert!(auth::login_key(&cfg, &key).is_some());
+        assert_eq!(cfg.keys[0].key, key, "clé conservée pour revoir le lien");
+        // Nouveau lien : l'ancien ne marche plus.
+        let renewed = apply(&mut cfg, "root", &form(&[("kind", "key"), ("action", "renew"), ("id", "tablette")])).unwrap().new_key.unwrap();
+        assert!(auth::login_key(&cfg, &key).is_none());
+        assert!(auth::login_key(&cfg, &renewed).is_some());
+        assert_eq!(apply(&mut cfg, "root", &form(&[("kind", "key"), ("action", "renew"), ("id", "inconnue")])), Err(AdminError::Invalid));
+        let key = renewed;
         assert_eq!(apply(&mut cfg, "root", &form(&[("kind", "key"), ("action", "add"), ("id", "tablette")])), Err(AdminError::Exists));
         assert!(apply(&mut cfg, "root", &form(&[("kind", "key"), ("action", "remove"), ("id", "tablette")])).is_ok());
         assert!(auth::login_key(&cfg, &key).is_none());

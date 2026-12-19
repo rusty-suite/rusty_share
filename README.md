@@ -30,6 +30,7 @@ Part of the **Rusty Suite**.
   macOS, Linux, mobile apps). With a key, sign in as `key` with the key as password.
 - **HTTPS by default** with a self-signed certificate created on first start (its
   SHA-256 fingerprint is shown to check it); can be turned off on a trusted network.
+  An address typed without `https://` (as browsers do for an IP) is redirected.
 - **Network name**: the server announces `<name>.local` (mDNS), resolved by Windows 10+,
   macOS, Linux, Android and iOS; can be turned off.
 - **Dedicated network card**: optionally serve on one chosen card only (listening,
@@ -71,8 +72,9 @@ tunnel, to allowed accounts only.
 
 ## Security
 
-- Passwords stored as Argon2id hashes only; access keys stored as SHA-256 fingerprints
-  (a key is shown once, when it is created).
+- Passwords stored as Argon2id hashes only. Sign-in with a key is checked against its
+  SHA-256 fingerprint; the key itself is kept in the server's data folder so that its
+  connection link can be shown and copied again (« New link » revokes it).
 - Requested paths are checked strictly: `..`, drive letters, alternate data streams and
   symbolic links leaving a share are refused.
 - Files are always served as downloads (never displayed by the browser on the server's
@@ -130,10 +132,12 @@ Partagez des dossiers et des lecteurs entiers (clés USB, disques externes) sur 
 local depuis un seul programme portable : page web pour tout navigateur, et WebDAV pour
 monter un partage en lecteur réseau. Accès par compte ou par clé, droit par partage.
 
-- HTTPS par défaut (certificat auto-signé, empreinte affichée), désactivable.
+- HTTPS par défaut (certificat auto-signé, empreinte affichée), désactivable ; une
+  adresse tapée sans `https://` est redirigée.
 - Nom sur le réseau `<nom>.local` (mDNS), désactivable.
 - Carte réseau dédiée au choix : le serveur n'écoute que sur elle.
-- Mots de passe en Argon2id, clés montrées une seule fois, chemins vérifiés, fichiers
+- Mots de passe en Argon2id, liens des clés réaffichables (« Nouveau lien » révoque),
+  chemins vérifiés, fichiers
   servis en téléchargement (aperçu limité à une liste de types, isolé), aucun script en
   ligne, blocage après essais ratés.
 - Vue web : envoi par glisser-déposer, bouton Télécharger (dossier = zip), déplacement

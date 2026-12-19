@@ -11,9 +11,10 @@ pub fn run(work_dir: PathBuf) -> Result<(), String> {
     let settings: crate::app::Settings = rusty_core::settings::load(&work_dir);
     let lang = crate::lang::load(&work_dir, &settings.common.language);
     let cfg = Arc::new(RwLock::new(Config::load_checked(&work_dir).0));
-    // Pas de fenêtre à réveiller : les demandes d'arrêt de la page d'administration web sont
-    // sans effet ici (le service se gère depuis la fenêtre du programme).
-    let server = crate::server::Server::start_with(cfg, work_dir.clone(), lang, None)?;
+    // Les demandes d'arrêt ou de redémarrage de la page d'administration web réveillent ce fil.
+    let main = std::thread::current();
+    let wake: crate::server::Wake = Arc::new(move || main.unpark());
+    let mut server = crate::server::Server::start_with(cfg, work_dir.clone(), lang.clone(), Some(wake.clone()))?;
     let urls = server.info.urls.clone();
     log::info!("Partage démarré en service : {}", urls.join(", "));
     // Mises à jour sans fenêtre pour les proposer : installées seules, puis le système
@@ -23,10 +24,26 @@ pub fn run(work_dir: PathBuf) -> Result<(), String> {
     rusty_core::update::spawn_service_updates(work_dir.clone(), crate::app::APP_ID, crate::app::APP_ID, crate::app::VERSION, crate::app::user_agent(), move || {
         rusty_core::settings::load::<crate::app::Settings>(&settings_dir).common.check_updates
     });
-    rusty_server::service::start_heartbeat(work_dir, urls);
-    // Le serveur vit dans ses propres fils : celui-ci attend sans rien consommer.
-    let _keep = server;
+    rusty_server::service::start_heartbeat(work_dir.clone(), urls);
+    // Le serveur vit dans ses propres fils : celui-ci attend une demande de la page web.
     loop {
         std::thread::park();
+        match server.take_request() {
+            Some(crate::server::ControlRequest::Stop) => {
+                // Sortie normale (code 0) : ni le Planificateur de tâches ni systemd ne
+                // relancent le service ; il repart avec l'ordinateur ou depuis la fenêtre.
+                server.stop();
+                rusty_server::service::clear_status(&work_dir);
+                log::info!("Service arrêté depuis la page d'administration web");
+                std::process::exit(0);
+            }
+            Some(crate::server::ControlRequest::Restart) => {
+                server.stop();
+                let cfg = Arc::new(RwLock::new(Config::load_checked(&work_dir).0));
+                server = crate::server::Server::start_with(cfg, work_dir.clone(), lang.clone(), Some(wake.clone()))?;
+                log::info!("Service redémarré depuis la page d'administration web");
+            }
+            None => {}
+        }
     }
 }
