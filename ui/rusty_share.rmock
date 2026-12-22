@@ -1,0 +1,1195 @@
+format: 1
+name: "Rusty Share"
+description: "Share folders and drives on the local network"
+style:
+  name: "Rusty Suite"
+  colors:
+    window: "#0b1120"
+    panel: "#111827"
+    raised: "#1a2333"
+    border: "#263042"
+    text: "#f1f5f9"
+    text_muted: "#7f8ba0"
+    primary: "#f97316"
+    on_primary: "#ffffff"
+    accent: "#14b8a6"
+    success: "#22c55e"
+    warning: "#eab308"
+    danger: "#ef4444"
+  radius: 6.0
+  font_size: 14.0
+groups:
+  - name: "Screens"
+    color: "#60a5fa"
+  - name: "Dialogs"
+    color: "#fbbf24"
+pages:
+  - id: "shares"
+    title: "Shares"
+    width: 1200.0
+    height: 720.0
+    notes: "From src/ui/shares.rs (show): 11 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Share"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 638.0
+        items:
+          - "Shares"
+          - "ISO / PXE"
+          - "Access"
+          - "Licenses"
+          - "Server"
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Shares"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 694.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "intro"
+        kind: "text"
+        x: 244.0
+        y: 112.0
+        w: 932.0
+        h: 17.0
+        text: "Choose the folders or whole drives (USB key, external disk) to make available on the network."
+        variant: "caption"
+      - id: "none"
+        kind: "banner"
+        x: 244.0
+        y: 135.0
+        w: 932.0
+        h: 48.0
+        text: "Nothing shared yet"
+        variant: "info"
+      - id: "card"
+        kind: "card"
+        x: 244.0
+        y: 191.0
+        w: 932.0
+        h: 68.0
+      - id: "remove"
+        kind: "icon_button"
+        x: 260.0
+        y: 207.0
+        w: 32.0
+        h: 32.0
+        action: "Stop sharing"
+      - id: "card_2"
+        kind: "card"
+        x: 244.0
+        y: 263.0
+        w: 932.0
+        h: 91.0
+      - id: "add_folders"
+        kind: "button"
+        x: 260.0
+        y: 279.0
+        w: 208.0
+        h: 32.0
+        text: "Add folders or drives..."
+        variant: "primary"
+      - id: "add_files"
+        kind: "button"
+        x: 476.0
+        y: 279.0
+        w: 133.0
+        h: 32.0
+        text: "Share files..."
+        variant: "secondary"
+      - id: "files_help"
+        kind: "text"
+        x: 260.0
+        y: 319.0
+        w: 900.0
+        h: 17.0
+        text: "Shared files are grouped into one share: read only, on the web page (WebDAV shares whole folders)."
+        variant: "caption"
+      - id: "card_3"
+        kind: "card"
+        x: 244.0
+        y: 358.0
+        w: 932.0
+        h: 60.0
+      - id: "drives_none"
+        kind: "text"
+        x: 260.0
+        y: 374.0
+        w: 900.0
+        h: 17.0
+        text: "No other drive detected."
+        variant: "caption"
+      - id: "card_4"
+        kind: "card"
+        x: 244.0
+        y: 413.0
+        w: 932.0
+        h: 60.0
+  - id: "iso_pxe"
+    title: "ISO / PXE"
+    width: 1200.0
+    height: 1300.0
+    notes: "From src/ui/iso_page.rs (show): 28 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Share"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 1218.0
+        items:
+          - "Shares"
+          - "ISO / PXE"
+          - "Access"
+          - "Licenses"
+          - "Server"
+        value: 1.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "ISO / PXE"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 1274.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "tab_intro"
+        kind: "text"
+        x: 244.0
+        y: 112.0
+        w: 932.0
+        h: 34.0
+        text: "Disk images (.iso, .img) made available on the network, apart from the document shares: their own folder, their own web page and their own access. Network boot (PXE) will come here."
+        variant: "caption"
+      - id: "card"
+        kind: "card"
+        x: 244.0
+        y: 152.0
+        w: 932.0
+        h: 304.0
+      - id: "enabled"
+        kind: "toggle"
+        x: 260.0
+        y: 168.0
+        w: 900.0
+        h: 28.0
+        text: "ISO library"
+      - id: "open_lan"
+        kind: "toggle"
+        x: 260.0
+        y: 202.0
+        w: 900.0
+        h: 28.0
+        text: "Access without an account from the local network"
+      - id: "no_root"
+        kind: "banner"
+        x: 260.0
+        y: 236.0
+        w: 900.0
+        h: 48.0
+        text: "Choose the folder that contains the disk images."
+        variant: "info"
+      - id: "root_missing"
+        kind: "banner"
+        x: 260.0
+        y: 292.0
+        w: 900.0
+        h: 48.0
+        text: "Folder not found: {path}"
+        variant: "warning"
+      - id: "open_lan_warning"
+        kind: "banner"
+        x: 260.0
+        y: 348.0
+        w: 900.0
+        h: 48.0
+        text: "Access without an account is on: anyone on the local network can download the images of this folder (and only them)."
+        variant: "warning"
+      - id: "intro"
+        kind: "text"
+        x: 260.0
+        y: 404.0
+        w: 900.0
+        h: 34.0
+        text: "Computers on the network boot from the library images, without a USB key. A service separate from document sharing: it only serves the library, read-only, to the local network."
+        variant: "caption"
+      - id: "card_2"
+        kind: "card"
+        x: 244.0
+        y: 460.0
+        w: 932.0
+        h: 393.0
+      - id: "running"
+        kind: "banner"
+        x: 260.0
+        y: 476.0
+        w: 900.0
+        h: 48.0
+        text: "Running on {address}"
+        variant: "success"
+      - id: "part_ok"
+        kind: "text"
+        x: 260.0
+        y: 532.0
+        w: 900.0
+        h: 17.0
+        text: "{part}: listening"
+        variant: "caption"
+      - id: "part_failed"
+        kind: "banner"
+        x: 260.0
+        y: 555.0
+        w: 900.0
+        h: 48.0
+        text: "{part}: cannot listen"
+        variant: "warning"
+      - id: "preparing"
+        kind: "text"
+        x: 260.0
+        y: 611.0
+        w: 900.0
+        h: 20.0
+        text: "Preparing network boot…"
+        variant: "body"
+      - id: "preparing_text"
+        kind: "text"
+        x: 260.0
+        y: 637.0
+        w: 900.0
+        h: 34.0
+        text: "Allow the administrator request: the PXE service is installed once, with UDP ports 67, 69, 4011 and the HTTP port opened in the firewall."
+        variant: "caption"
+      - id: "starting"
+        kind: "text"
+        x: 260.0
+        y: 677.0
+        w: 900.0
+        h: 20.0
+        text: "Starting…"
+        variant: "body"
+      - id: "host_waiting"
+        kind: "banner"
+        x: 260.0
+        y: 703.0
+        w: 900.0
+        h: 48.0
+        text: "The PXE service is not responding. If it stays silent, remove it in the options, then start PXE again."
+        variant: "warning"
+      - id: "error"
+        kind: "banner"
+        x: 260.0
+        y: 759.0
+        w: 900.0
+        h: 48.0
+        text: "Network boot impossible"
+        variant: "error"
+      - id: "stopped"
+        kind: "text"
+        x: 260.0
+        y: 815.0
+        w: 900.0
+        h: 20.0
+        text: "Stopped."
+        variant: "body"
+      - id: "card_3"
+        kind: "card"
+        x: 244.0
+        y: 857.0
+        w: 932.0
+        h: 124.0
+      - id: "ports_busy"
+        kind: "banner"
+        x: 260.0
+        y: 873.0
+        w: 900.0
+        h: 48.0
+        text: "Network boot ports in use"
+        variant: "warning"
+      - id: "port_end_program"
+        kind: "button"
+        x: 260.0
+        y: 929.0
+        w: 156.0
+        h: 32.0
+        text: "Close the program"
+        variant: "secondary"
+      - id: "card_4"
+        kind: "card"
+        x: 244.0
+        y: 985.0
+        w: 932.0
+        h: 261.0
+      - id: "auto_start"
+        kind: "toggle"
+        x: 260.0
+        y: 1001.0
+        w: 900.0
+        h: 28.0
+        text: "Start automatically"
+      - id: "http_port"
+        kind: "toggle"
+        x: 260.0
+        y: 1035.0
+        w: 900.0
+        h: 28.0
+        text: "HTTP port"
+      - id: "card_5"
+        kind: "toggle"
+        x: 260.0
+        y: 1069.0
+        w: 900.0
+        h: 28.0
+        text: "Network card"
+      - id: "select"
+        kind: "select"
+        x: 260.0
+        y: 1103.0
+        w: 240.0
+        h: 32.0
+        items:
+          - "…"
+      - id: "host_title"
+        kind: "toggle"
+        x: 260.0
+        y: 1143.0
+        w: 900.0
+        h: 28.0
+        text: "PXE system service"
+      - id: "limits"
+        kind: "text"
+        x: 260.0
+        y: 1177.0
+        w: 900.0
+        h: 51.0
+        text: "Linux (Ubuntu, Debian Live, Fedora, Arch, SystemRescue): kernel read from the ISO. Other images: whole ISO. The network's DHCP server stays in place (no address is assigned here). Secure Boot must be disabled on the computers that boot. Firewall: UDP ports 67, 69, 4011 and the HTTP port are opened when PXE starts."
+        variant: "caption"
+  - id: "access"
+    title: "Access"
+    width: 1200.0
+    height: 939.0
+    notes: "From src/ui/access.rs (show): 21 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Share"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 857.0
+        items:
+          - "Shares"
+          - "ISO / PXE"
+          - "Access"
+          - "Licenses"
+          - "Server"
+        value: 2.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Access"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 913.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "intro"
+        kind: "text"
+        x: 244.0
+        y: 112.0
+        w: 932.0
+        h: 17.0
+        text: "Give access with an account (name and password) or an access key (a link to share). Each one has its own right on each share."
+        variant: "caption"
+      - id: "no_share"
+        kind: "banner"
+        x: 244.0
+        y: 135.0
+        w: 932.0
+        h: 48.0
+        text: "Share a folder first to give rights on it."
+        variant: "info"
+      - id: "card"
+        kind: "card"
+        x: 244.0
+        y: 191.0
+        w: 932.0
+        h: 329.0
+      - id: "remove"
+        kind: "icon_button"
+        x: 260.0
+        y: 207.0
+        w: 32.0
+        h: 32.0
+        action: "Remove"
+      - id: "change_password"
+        kind: "button"
+        x: 260.0
+        y: 247.0
+        w: 170.0
+        h: 32.0
+        text: "Change the password"
+        variant: "secondary"
+      - id: "cancel"
+        kind: "button"
+        x: 438.0
+        y: 247.0
+        w: 96.0
+        h: 32.0
+        text: "Cancel"
+        variant: "secondary"
+      - id: "rights"
+        kind: "text"
+        x: 260.0
+        y: 287.0
+        w: 900.0
+        h: 17.0
+        text: "Right on each share"
+        variant: "caption"
+      - id: "table"
+        kind: "table"
+        x: 260.0
+        y: 310.0
+        w: 900.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "select"
+        kind: "select"
+        x: 260.0
+        y: 468.0
+        w: 240.0
+        h: 32.0
+        items:
+          - "…"
+      - id: "card_2"
+        kind: "card"
+        x: 244.0
+        y: 524.0
+        w: 932.0
+        h: 102.0
+      - id: "role"
+        kind: "toggle"
+        x: 260.0
+        y: 540.0
+        w: 900.0
+        h: 28.0
+        text: "Role"
+      - id: "keys_help"
+        kind: "text"
+        x: 260.0
+        y: 574.0
+        w: 900.0
+        h: 34.0
+        text: "A key is a secret link: anyone who has it gets the key's rights, without an account. As a network drive, sign in with the name « key » and the key as password."
+        variant: "caption"
+      - id: "card_3"
+        kind: "card"
+        x: 244.0
+        y: 630.0
+        w: 932.0
+        h: 223.0
+      - id: "new_link"
+        kind: "button"
+        x: 260.0
+        y: 646.0
+        w: 170.0
+        h: 32.0
+        text: "New connection link"
+        variant: "secondary"
+      - id: "revoke"
+        kind: "icon_button"
+        x: 260.0
+        y: 686.0
+        w: 32.0
+        h: 32.0
+        action: "Revoke"
+      - id: "link_missing"
+        kind: "text"
+        x: 260.0
+        y: 726.0
+        w: 900.0
+        h: 17.0
+        text: "Key created by an older version: its link cannot be shown. Create a new link to see it (the old one stops working)."
+        variant: "caption"
+      - id: "link"
+        kind: "text"
+        x: 260.0
+        y: 749.0
+        w: 900.0
+        h: 17.0
+        text: "Connection link"
+        variant: "caption"
+      - id: "link_offline"
+        kind: "text"
+        x: 260.0
+        y: 772.0
+        w: 900.0
+        h: 17.0
+        text: "Start the server to get the full address; only the key is shown."
+        variant: "caption"
+      - id: "link_once"
+        kind: "text"
+        x: 260.0
+        y: 795.0
+        w: 900.0
+        h: 17.0
+        text: "Anyone who has this link signs in with the key's rights. It stays visible here; « New connection link » revokes it."
+        variant: "caption"
+      - id: "rights_2"
+        kind: "text"
+        x: 260.0
+        y: 818.0
+        w: 900.0
+        h: 17.0
+        text: "Right on each share"
+        variant: "caption"
+      - id: "card_4"
+        kind: "card"
+        x: 244.0
+        y: 857.0
+        w: 932.0
+        h: 60.0
+  - id: "licenses"
+    title: "Licenses"
+    width: 1200.0
+    height: 978.0
+    notes: "From src/ui/licenses_page.rs (show): 21 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Share"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 896.0
+        items:
+          - "Shares"
+          - "ISO / PXE"
+          - "Access"
+          - "Licenses"
+          - "Server"
+        value: 3.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Licenses"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 952.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "app_intro"
+        kind: "text"
+        x: 244.0
+        y: 112.0
+        w: 932.0
+        h: 34.0
+        text: "Share a license key (CodeMeter, Sentinel, FlexLM…) plugged into this computer: its license software is relayed, encrypted, to the allowed accounts, within the seats of the license. The queue shares the seats and frees the ones no longer in use."
+        variant: "caption"
+      - id: "server_off"
+        kind: "banner"
+        x: 244.0
+        y: 152.0
+        w: 932.0
+        h: 48.0
+        text: "The server is stopped: the queue resumes when it starts."
+        variant: "info"
+      - id: "card"
+        kind: "card"
+        x: 244.0
+        y: 208.0
+        w: 932.0
+        h: 60.0
+      - id: "none"
+        kind: "text"
+        x: 260.0
+        y: 224.0
+        w: 900.0
+        h: 20.0
+        text: "No shared license."
+        variant: "body"
+      - id: "card_2"
+        kind: "card"
+        x: 244.0
+        y: 266.0
+        w: 932.0
+        h: 275.0
+      - id: "usage"
+        kind: "text"
+        x: 260.0
+        y: 282.0
+        w: 900.0
+        h: 20.0
+        text: "{used} of {seats} seat(s) in use · {waiting} waiting"
+        variant: "body"
+      - id: "queue_empty"
+        kind: "text"
+        x: 260.0
+        y: 308.0
+        w: 900.0
+        h: 17.0
+        text: "No request in progress."
+        variant: "caption"
+      - id: "table"
+        kind: "table"
+        x: 260.0
+        y: 331.0
+        w: 900.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "kill"
+        kind: "button"
+        x: 260.0
+        y: 489.0
+        w: 96.0
+        h: 32.0
+        text: "End"
+        variant: "secondary"
+      - id: "card_3"
+        kind: "card"
+        x: 244.0
+        y: 545.0
+        w: 932.0
+        h: 324.0
+      - id: "vendor"
+        kind: "toggle"
+        x: 260.0
+        y: 561.0
+        w: 900.0
+        h: 28.0
+        text: "License software"
+      - id: "select"
+        kind: "select"
+        x: 260.0
+        y: 595.0
+        w: 240.0
+        h: 32.0
+        items:
+          - "…"
+      - id: "target"
+        kind: "toggle"
+        x: 260.0
+        y: 635.0
+        w: 900.0
+        h: 28.0
+        text: "License server"
+      - id: "seats"
+        kind: "toggle"
+        x: 260.0
+        y: 669.0
+        w: 900.0
+        h: 28.0
+        text: "Simultaneous seats"
+      - id: "idle"
+        kind: "toggle"
+        x: 260.0
+        y: 703.0
+        w: 900.0
+        h: 28.0
+        text: "Release after inactivity"
+      - id: "max"
+        kind: "toggle"
+        x: 260.0
+        y: 737.0
+        w: 900.0
+        h: 28.0
+        text: "Maximum session duration"
+      - id: "accounts"
+        kind: "text"
+        x: 260.0
+        y: 771.0
+        w: 900.0
+        h: 17.0
+        text: "Allowed accounts"
+        variant: "caption"
+      - id: "no_account"
+        kind: "text"
+        x: 260.0
+        y: 794.0
+        w: 900.0
+        h: 17.0
+        text: "Create accounts first (Access tab)."
+        variant: "caption"
+      - id: "remove"
+        kind: "button"
+        x: 260.0
+        y: 817.0
+        w: 170.0
+        h: 32.0
+        text: "Remove this license"
+        variant: "secondary"
+      - id: "card_4"
+        kind: "card"
+        x: 244.0
+        y: 873.0
+        w: 932.0
+        h: 60.0
+      - id: "add_help"
+        kind: "text"
+        x: 260.0
+        y: 889.0
+        w: 900.0
+        h: 17.0
+        text: "The key stays plugged into this computer; only the maker's license software talks to it."
+        variant: "caption"
+  - id: "server"
+    title: "Server"
+    width: 1200.0
+    height: 1441.0
+    notes: "From src/ui/server_page.rs (show): 35 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Share"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 1359.0
+        items:
+          - "Shares"
+          - "ISO / PXE"
+          - "Access"
+          - "Licenses"
+          - "Server"
+        value: 4.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Server"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 1415.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "intro"
+        kind: "text"
+        x: 244.0
+        y: 112.0
+        w: 932.0
+        h: 17.0
+        text: "Start the server to reach the shares from the other devices of the local network: browser, or network drive (WebDAV)."
+        variant: "caption"
+      - id: "start_failed"
+        kind: "banner"
+        x: 244.0
+        y: 135.0
+        w: 932.0
+        h: 48.0
+        text: "The server could not start"
+        variant: "error"
+      - id: "card"
+        kind: "card"
+        x: 244.0
+        y: 191.0
+        w: 932.0
+        h: 84.0
+      - id: "gui_disabled"
+        kind: "banner"
+        x: 260.0
+        y: 207.0
+        w: 900.0
+        h: 48.0
+        text: "The server runs as a service: stop it with the button at the top. Changed settings apply after \"Restart\"."
+        variant: "info"
+      - id: "card_2"
+        kind: "card"
+        x: 244.0
+        y: 279.0
+        w: 932.0
+        h: 176.0
+      - id: "fingerprint"
+        kind: "text"
+        x: 260.0
+        y: 295.0
+        w: 900.0
+        h: 17.0
+        text: "Certificate fingerprint (SHA-256), to compare with the one shown by the browser:"
+        variant: "caption"
+      - id: "self_signed"
+        kind: "text"
+        x: 260.0
+        y: 318.0
+        w: 900.0
+        h: 17.0
+        text: "Self-signed certificate: the connection is encrypted, but the browser warns about it the first time."
+        variant: "caption"
+      - id: "dav_hint"
+        kind: "text"
+        x: 260.0
+        y: 341.0
+        w: 900.0
+        h: 17.0
+        text: "Network drive (WebDAV): {url}"
+        variant: "caption"
+      - id: "not_running"
+        kind: "banner"
+        x: 260.0
+        y: 364.0
+        w: 900.0
+        h: 48.0
+        text: "The server is stopped"
+        variant: "info"
+      - id: "stop_to_change"
+        kind: "text"
+        x: 260.0
+        y: 420.0
+        w: 900.0
+        h: 17.0
+        text: "Stop the server to change these settings."
+        variant: "caption"
+      - id: "card_3"
+        kind: "card"
+        x: 244.0
+        y: 459.0
+        w: 932.0
+        h: 272.0
+      - id: "https"
+        kind: "toggle"
+        x: 260.0
+        y: 475.0
+        w: 900.0
+        h: 28.0
+        text: "HTTPS (encrypted)"
+      - id: "lan"
+        kind: "toggle"
+        x: 260.0
+        y: 509.0
+        w: 900.0
+        h: 28.0
+        text: "Reachable from"
+      - id: "dedicated"
+        kind: "toggle"
+        x: 260.0
+        y: 543.0
+        w: 900.0
+        h: 28.0
+        text: "Dedicated network card"
+      - id: "card_4"
+        kind: "toggle"
+        x: 260.0
+        y: 577.0
+        w: 900.0
+        h: 28.0
+        text: "Network card"
+      - id: "select"
+        kind: "select"
+        x: 260.0
+        y: 611.0
+        w: 240.0
+        h: 32.0
+        items:
+          - "…"
+      - id: "announce"
+        kind: "toggle"
+        x: 260.0
+        y: 651.0
+        w: 900.0
+        h: 28.0
+        text: "Network name"
+      - id: "autostart"
+        kind: "toggle"
+        x: 260.0
+        y: 685.0
+        w: 900.0
+        h: 28.0
+        text: "Start with the program"
+      - id: "card_5"
+        kind: "card"
+        x: 244.0
+        y: 735.0
+        w: 932.0
+        h: 60.0
+      - id: "web_help"
+        kind: "text"
+        x: 260.0
+        y: 751.0
+        w: 900.0
+        h: 17.0
+        text: "Deleted items from the web view go to a trash folder next to the program data, so they can be restored. Applies immediately."
+        variant: "caption"
+      - id: "card_6"
+        kind: "card"
+        x: 244.0
+        y: 790.0
+        w: 932.0
+        h: 468.0
+      - id: "intro_2"
+        kind: "text"
+        x: 260.0
+        y: 806.0
+        w: 900.0
+        h: 17.0
+        text: "Lets people outside your home or office network (Internet) reach this share. Off by default: use it only if you need it."
+        variant: "caption"
+      - id: "enable"
+        kind: "toggle"
+        x: 260.0
+        y: 829.0
+        w: 900.0
+        h: 28.0
+        text: "Allow access from the Internet"
+      - id: "warn_title"
+        kind: "banner"
+        x: 260.0
+        y: 863.0
+        w: 900.0
+        h: 48.0
+        text: "Your share is reachable from the Internet"
+        variant: "warning"
+      - id: "lookup"
+        kind: "toggle"
+        x: 260.0
+        y: 919.0
+        w: 900.0
+        h: 28.0
+        text: "Look up the public address on a service"
+      - id: "needs_server"
+        kind: "text"
+        x: 260.0
+        y: 953.0
+        w: 900.0
+        h: 17.0
+        text: "Start the server (with network access on) to open the port."
+        variant: "caption"
+      - id: "working"
+        kind: "text"
+        x: 260.0
+        y: 976.0
+        w: 900.0
+        h: 17.0
+        text: "Asking the router..."
+        variant: "caption"
+      - id: "mapped"
+        kind: "banner"
+        x: 260.0
+        y: 999.0
+        w: 900.0
+        h: 48.0
+        text: "Port {port} (TCP) is open on the router"
+        variant: "success"
+      - id: "cgnat_title"
+        kind: "banner"
+        x: 260.0
+        y: 1055.0
+        w: 900.0
+        h: 48.0
+        text: "Shared address (CGNAT)"
+        variant: "warning"
+      - id: "private_title"
+        kind: "banner"
+        x: 260.0
+        y: 1111.0
+        w: 900.0
+        h: 48.0
+        text: "Private address"
+        variant: "warning"
+      - id: "failed"
+        kind: "banner"
+        x: 260.0
+        y: 1167.0
+        w: 900.0
+        h: 48.0
+        text: "Automatic redirection failed"
+        variant: "warning"
+      - id: "proxy_hint"
+        kind: "text"
+        x: 260.0
+        y: 1223.0
+        w: 900.0
+        h: 17.0
+        text: "Safer option: put a reverse proxy with a domain name and a recognised certificate in front (see the README)."
+        variant: "caption"
+      - id: "card_7"
+        kind: "card"
+        x: 244.0
+        y: 1262.0
+        w: 932.0
+        h: 125.0
+      - id: "certificate_help"
+        kind: "text"
+        x: 260.0
+        y: 1278.0
+        w: 900.0
+        h: 34.0
+        text: "To mount a share as a network drive on Windows, or to remove the browser warning, install this certificate as a trusted root on the device."
+        variant: "caption"
+      - id: "certificate_remove"
+        kind: "text"
+        x: 260.0
+        y: 1318.0
+        w: 900.0
+        h: 51.0
+        text: "Certificate installed on other devices: to remove it, open the certificate manager (Windows: certmgr.msc, Trusted Root Certification Authorities > Certificates; macOS: Keychain Access; Linux: remove the .crt file and run update-ca-certificates) and delete the Rusty Share certificate (see its fingerprint above)."
+        variant: "caption"
+  - id: "dialog_settings"
+    title: "Dialog: settings"
+    width: 520.0
+    height: 240.0
+    notes: "Dialog window (rusty_ui::dialog)."
+    group: "Dialogs"
+    elements:
+      - id: "dialog"
+        kind: "dialog"
+        x: 0.0
+        y: 0.0
+        w: 520.0
+        h: 240.0
+        text: "settings"
+        items:
+          - "OK"
+      - id: "start_with_pc"
+        kind: "toggle"
+        x: 24.0
+        y: 64.0
+        w: 472.0
+        h: 28.0
+        text: "Start with the computer"
+  - id: "dialog_pxe_port_stop"
+    title: "Dialog: Pxe port stop"
+    width: 520.0
+    height: 240.0
+    notes: "Dialog window (rusty_ui::dialog)."
+    group: "Dialogs"
+    elements:
+      - id: "dialog"
+        kind: "dialog"
+        x: 0.0
+        y: 0.0
+        w: 520.0
+        h: 240.0
+        text: "Pxe port stop"
+        items:
+          - "OK"
+      - id: "port_admin"
+        kind: "text"
+        x: 24.0
+        y: 64.0
+        w: 472.0
+        h: 17.0
+        text: "Windows will ask for administrator rights."
+        variant: "caption"
+      - id: "port_cancel"
+        kind: "button"
+        x: 24.0
+        y: 87.0
+        w: 96.0
+        h: 32.0
+        text: "Cancel"
+        variant: "secondary"
+  - id: "dialog_remote_warning"
+    title: "Dialog: Allow access from the Internet?"
+    width: 520.0
+    height: 280.0
+    notes: "Dialog window (rusty_ui::dialog)."
+    group: "Dialogs"
+    elements:
+      - id: "dialog"
+        kind: "dialog"
+        x: 0.0
+        y: 0.0
+        w: 520.0
+        h: 280.0
+        text: "Allow access from the Internet?"
+        items:
+          - "OK"
+      - id: "risk_intro"
+        kind: "text"
+        x: 24.0
+        y: 64.0
+        w: 472.0
+        h: 20.0
+        text: "Before you continue, please read this:"
+        variant: "body"
+      - id: "risk_https_needed"
+        kind: "banner"
+        x: 24.0
+        y: 90.0
+        w: 472.0
+        h: 48.0
+        text: "Turn HTTPS on first: passwords must not cross the Internet in clear text."
+        variant: "error"
+      - id: "risk_ack"
+        kind: "checkbox"
+        x: 24.0
+        y: 146.0
+        w: 472.0
+        h: 24.0
+        text: "I understand the risks and want to continue"
+      - id: "risk_cancel"
+        kind: "button"
+        x: 24.0
+        y: 176.0
+        w: 96.0
+        h: 32.0
+        text: "Cancel"
+        variant: "secondary"
